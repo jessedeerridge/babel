@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>つみあげ建築</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #0b1a22;
+      color: #f2f5ed;
+      font-family: system-ui, sans-serif;
+    }
+    main { max-width: 950px; margin: auto; padding: 16px; }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    h1 { margin: 0; font-size: clamp(22px, 5vw, 36px); }
+    button {
+      background: #192f39;
+      border: 1px solid #41606a;
+      border-radius: 8px;
+      color: inherit;
+      font: inherit;
+      padding: 8px 12px;
+    }
+    button:disabled { opacity: .35; }
+    #reset { cursor: pointer; white-space: nowrap; }
+    .stage { position: relative; }
+    canvas {
+      display: block;
+      width: 100%;
+      height: clamp(240px, 58dvh, 540px);
+      border-radius: 12px;
+      touch-action: none;
+    }
+    #score {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      background: #0b1a22;
+      color: #dbf88b;
+      pointer-events: none;
+    }
+    #tray {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .piece {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 4px;
+      height: 76px;
+      padding: 5px 0;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      font-size: 13px;
+    }
+    #tray.floor-mode { grid-template-columns: minmax(0, 300px); justify-content: center; }
+    #tray .piece[hidden] { display: none; }
+    .piece:active { cursor: grabbing; }
+    .swatch { display: block; border-radius: 2px; pointer-events: none; }
+    #status { min-height: 2.6em; font-size: 14px; color: #c1d1d5; }
+    .ghost {
+      position: fixed;
+      z-index: 2;
+      pointer-events: none;
+      opacity: .78;
+      border-radius: 2px;
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>つみあげ建築</h1>
+    <button id="motion" type="button">センサー許可</button>
+    <button id="reset" type="button">やり直す</button>
+  </header>
+
+  <div class="stage">
+    <canvas id="board" aria-label="建築エリア"></canvas>
+    <span id="score">0 階</span>
+  </div>
+
+  <div id="tray" aria-label="部材置き場"></div>
+  <p id="status" role="status"></p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/matter-js@0.20.0/build/matter.min.js"></script>
+<script>
+'use strict';
+
+const board = document.querySelector('#board');
+const ctx = board.getContext('2d');
+const tray = document.querySelector('#tray');
+const score = document.querySelector('#score');
+const status = document.querySelector('#status');
+
+if (!window.Matter) {
+  status.textContent = '物理エンジンを読み込めませんでした。接続を確認して再読み込みしてください。';
+  throw new Error('Matter.js could not be loaded');
+}
+
+const { Engine, Bodies, Body, Composite, Query } = Matter;
+const engine = Engine.create({
+  positionIterations: 28,
+  velocityIterations: 30,
+  enableSleeping: false
+});
+
+engine.gravity.scale *= 0.2;
+// Restore normal gravity for airborne pieces only.
+Matter.Events.on(engine, 'beforeUpdate', () => {
+  const supported = new Set();
+  for (const pair of engine.pairs.list) {
+    if (!pair.isActive || pair.isSensor) continue;
+    const {parentA:a, parentB:b, normal:n} = pair.collision;
+    if (n.y < -0.35) supported.add(a);
+    if (n.y > 0.35) supported.add(b);
+  }
+  for (const {body} of pieces || []) {
+    if (!supported.has(body)) Body.applyForce(body, body.position, {
+      x: 0, y: body.mass * engine.gravity.y * engine.gravity.scale * 4
+    });
+  }
+});
+
+const contact = { friction: 1, frictionStatic: 12, restitution: 0 };
+const wallColor = '#83d7e0';
+const parts = [32, 48, 64, 80, 96].map(height => ({
+  width: 42, height, color: wallColor, roof: false
+}));
+parts.push({ width: 265, height: 11, color: '#e5e8d6', roof: true });
+
+const pointerDrags = new Map();
+const activeDrags = () => new Set(pointerDrags.values());
+let pieces, wallCount, floors, lastFloor, collapsed, unstableFor;
+let view = { width: 0, height: 0, scale: 1, camera: 0 };
+
+const buttons = parts.map(part => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'piece';
+  const label = part.roof ? '床・屋根' : String(part.height);
+  button.setAttribute('aria-label', part.roof ? label : '高さ ' + label + ' の壁');
+
+  const swatch = document.createElement('span');
+  swatch.className = 'swatch';
+  swatch.style.background = part.color;
+  swatch.style.width = part.roof ? '32px' : '14px';
+  swatch.style.height = part.roof ? '6px' : part.height * .48 + 'px';
+  button.append(swatch, label);
+  tray.append(button);
+
+  button.addEventListener('pointerdown', event => {
+    if (button.disabled || event.button !== 0 || pointerDrags.has(event.pointerId)) return;
+    if (part.roof && (event.pointerType !== 'touch' || !gripSide(event))) return;
+    const reserved = activeDrags().size;
+    if (part.roof ? reserved > 0 : wallCount + reserved >= 2) return;
+
+    const body = Bodies.rectangle(0, 0, part.width, part.height, {
+      ...contact,
+      frictionAir: .035,
+      density: part.roof ? .00040 : .002,
+      sleepThreshold: 45
+    });
+    // Use the rectangle’s native moment of inertia.
+
+    const { clientX: x, clientY: y } = event;
+    capture(button, event, {
+      piece: { ...part, body },
+      points: new Map(),
+      x, y, startX: x, startY: y,
+      offsetX: 0, offsetY: 0, angle: 0, firstSide: part.roof ? gripSide(event) : null
+    });
+  });
+
+  return button;
+});
+const roofButton = buttons[buttons.length - 1];
+roofButton.style.position = 'relative';
+roofButton.querySelector('.swatch').style.width = '80%';
+roofButton.querySelector('.swatch').style.height = '12px';
+for (const side of ['left', 'right']) {
+  const grip = document.createElement('span');
+  grip.textContent = '●';
+  grip.style.cssText = 'position:absolute;top:12px;color:#e5e8d6;pointer-events:none;' + side + ':10%;';
+  roofButton.append(grip);
+}
+function gripSide(event) {
+  const r = roofButton.getBoundingClientRect();
+  const x = (event.clientX-r.left)/r.width;
+  return x <= .35 ? 'left' : x >= .65 ? 'right' : null;
+}
+
+function updateStatus(message) {
+  const floorMode = wallCount === 2;
+  tray.classList.toggle('floor-mode', floorMode);
+  buttons.forEach((button, index) => {
+    button.hidden = parts[index].roof ? !floorMode : floorMode;
+  });
+  score.textContent = floors + ' 階';
+  buttons.forEach((button, index) => {
+    button.disabled = collapsed || (parts[index].roof ? wallCount !== 2 : wallCount === 2);
+  });
+  status.textContent = message;
+}
+
+function clearDrags() {
+  for (const drag of activeDrags()) drag.ghost?.remove();
+  pointerDrags.clear();
+}
+
+function reset() {
+  anchors.clear();
+  clearDrags();
+  pieces = [];
+  wallCount = floors = unstableFor = 0;
+  lastFloor = null;
+  collapsed = false;
+  Composite.clear(engine.world, false);
+  Engine.clear(engine);
+  Composite.add(engine.world, Bodies.rectangle(0, 26, 2200, 52, {
+    ...contact, isStatic: true
+  }));
+  updateStatus('壁を2枚ドラッグ。タッチ画面では2本の指で同時に動かせます。');
+}
+
+// Device motion affects only the held pieces, never world gravity.
+const motionButton = document.querySelector('#motion');
+let motionOn=true, tilt=0, lift=0, lateral=0, vx=0, vy=0, lastMotion=0;
+let sensorSeen=false, motionSeen=false, upVector=[0,1,0], rightVector=[1,0,0];
+const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
+const angleDelta=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
+const sensorInfo=document.createElement('p'); sensorInfo.style.fontSize='12px'; motionButton.after(sensorInfo);
+motionButton.hidden=false;
+function sensorOffset(drag){return drag.frozenSensor || {x:lateral-(drag.baseX||0),y:-(lift-drag.baseLift),a:angleDelta(tilt,drag.baseTilt)};}
+function heldAngle(drag){return drag.angle+sensorOffset(drag).a;}
+window.addEventListener('deviceorientation',e=>{
+ if(e.beta==null||e.gamma==null)return;
+ const b=e.beta*Math.PI/180,g=e.gamma*Math.PI/180,r=(screen.orientation?.angle??window.orientation??0)*Math.PI/180;
+ upVector=[-Math.cos(b)*Math.sin(g),Math.sin(b),Math.cos(b)*Math.cos(g)];
+ rightVector=[Math.cos(g)*Math.cos(r),-Math.sin(r),Math.sin(g)*Math.cos(r)];
+ tilt=-Math.atan2(upVector[0]*Math.cos(r)+upVector[1]*Math.sin(r),upVector[1]*Math.cos(r)-upVector[0]*Math.sin(r));
+ sensorSeen=true;
+});
+window.addEventListener('devicemotion',e=>{
+ const now=performance.now(),dt=lastMotion?clamp((now-lastMotion)/1000,0,.06):0;lastMotion=now;
+ let a=e.acceleration;
+ if(!a||a.x==null||a.y==null){const q=e.accelerationIncludingGravity;if(!q||q.x==null)return;a={x:q.x-9.81*upVector[0],y:q.y-9.81*upVector[1],z:(q.z||0)-9.81*upVector[2]};}
+ motionSeen=true;
+ if(!activeDrags().size){lift=lateral=vx=vy=0;return;}
+ const dot=v=>a.x*v[0]+a.y*v[1]+(a.z||0)*v[2];
+ const ax=dot(rightVector),ay=dot(upVector);
+ vx=(vx+(Math.abs(ax)>.10?ax:0)*dt*1500)*Math.exp(-dt*1.2);
+ vy=(vy+(Math.abs(ay)>.10?ay:0)*dt*1500)*Math.exp(-dt*1.2);
+ lateral=clamp(lateral+vx*dt,-4000,4000);lift=clamp(lift+vy*dt,-1000,4000);
+});
+async function allowSensors(){try{const requests=[];for(const api of [window.DeviceOrientationEvent,window.DeviceMotionEvent])if(typeof api?.requestPermission==='function')requests.push(api.requestPermission());await Promise.all(requests);}catch{} }
+motionButton.addEventListener('click',allowSensors);
+document.addEventListener('pointerdown',allowSensors,{once:true,capture:true});
+setInterval(()=>{sensorInfo.textContent=`傾き ${sensorSeen?'受信中':'未受信'} / 移動 ${motionSeen?'受信中':'未受信'} | 左右 ${Math.round(lateral)} 上下 ${Math.round(lift)} 角度 ${Math.round(tilt*180/Math.PI)}°`+(window.isSecureContext?'':'（HTTPSが必要）');},150);
+
+function capture(element, event, drag) {
+  if (!drag.points.size) {drag.baseTilt=tilt;drag.baseLift=lift;drag.baseX=lateral;drag.baseWorldX=(event.clientX-board.getBoundingClientRect().left-view.width/2)/view.scale;drag.sensorBase=true;}
+  element.setPointerCapture(event.pointerId);
+  pointerDrags.set(event.pointerId, drag);
+  drag.points.set(event.pointerId, { x: event.clientX, y: event.clientY });
+}
+
+function move(event, drag) {
+  drag.points.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  const [first, second] = drag.points.values();
+  if (drag.piece.roof && !second) return;
+
+  if (second) {
+    const [left, right] = first.x <= second.x ? [first, second] : [second, first];
+    drag.x = (left.x + right.x) / 2;
+    drag.y = (left.y + right.y) / 2;
+    drag.angle = Math.atan2(right.y - left.y, right.x - left.x);
+  } else {
+    drag.x = first.x + drag.offsetX;
+    drag.y = first.y + drag.offsetY;
+  }
+
+  if (!drag.ghost && (second || Math.hypot(drag.x - drag.startX, drag.y - drag.startY) >= 7)) {
+    drag.ghost = document.createElement('div');
+    drag.ghost.className = 'ghost';
+    drag.ghost.style.width = drag.piece.width * view.scale + 'px';
+    drag.ghost.style.height = drag.piece.height * view.scale + 'px';
+    drag.ghost.style.background = drag.piece.color;
+    document.body.append(drag.ghost);
+  }
+
+  if (drag.ghost) {
+    drag.ghost.style.left = drag.x + 'px';
+    drag.ghost.style.top = drag.y + 'px';
+    drag.ghost.style.transform = 'translate(-50%, -50%) rotate(' + drag.angle + 'rad)';
+  }
+}
+
+// 床の左右の持ち手を別々の指で押す。
+document.addEventListener('pointerdown', event => {
+  if (event.pointerType !== 'touch' || pointerDrags.has(event.pointerId)) return;
+  const drag = [...activeDrags()].find(item => item.piece.roof);
+  if (!drag || drag.points.size !== 1 || !roofButton.contains(event.target)) return;
+  const side = gripSide(event);
+  if (!side || side === drag.firstSide) return;
+  capture(roofButton, event, drag);
+  move(event, drag);
+}, true);
+
+document.addEventListener('pointermove', event => {
+  const drag = pointerDrags.get(event.pointerId);
+  if (drag) move(event, drag);
+});
+
+function targetAt(drag) {
+  const rect = board.getBoundingClientRect();
+  const {width,height,scale,camera}=view;
+  const o=sensorOffset(drag), useSensor=sensorSeen||motionSeen;
+  const px=drag.x-rect.left,py=drag.y-rect.top;
+  if(!useSensor&&(px<0||px>rect.width||py<0||py>rect.height))return null;
+  const x=useSensor?drag.baseWorldX+(drag.x-drag.startX)/scale+o.x:(px-width/2)/scale;
+  const y=useSensor?-drag.piece.height/2-8+o.y:(py-height+30)/scale+camera;
+  const { body } = drag.piece;
+
+  Body.setPosition(body, { x, y });
+  Body.setAngle(body, heldAngle(drag));
+  const blocked = Query.collides(body, Composite.allBodies(engine.world)).length > 0;
+  return { x, y, blocked };
+}
+
+function finish(event) {
+  const drag = pointerDrags.get(event.pointerId);
+  if (!drag) return;
+
+  const released = event.type === 'pointerup';
+  if (released) move(event, drag);
+  pointerDrags.delete(event.pointerId);
+  drag.points.delete(event.pointerId);
+
+  if (drag.piece.roof) {
+    if (!released) drag.cancelled = true;
+    if (drag.points.size) {drag.frozenSensor=sensorOffset(drag);return;} // 片手になったら位置と角度を固定
+    if (drag.cancelled) { drag.ghost?.remove(); return; }
+  }
+  if (drag.points.size) {
+    const [remaining] = drag.points.values();
+    drag.offsetX = drag.x - remaining.x;
+    drag.offsetY = drag.y - remaining.y;
+    return;
+  }
+
+  drag.ghost?.remove();
+  if (!released || !drag.ghost) return;
+  const target = targetAt(drag);
+  if (!target) return;
+  if (target.blocked) {
+    status.textContent = '部材が重なっています。空いている位置で離してください。';
+    return;
+  }
+
+  const { piece } = drag;
+  Composite.add(engine.world, piece.body);
+  pieces.push(piece);
+
+  if (piece.roof) {
+    lastFloor = piece;
+    wallCount = 0;
+    floors++;
+    updateStatus('次の壁を積めます。高い位置から落とすほど衝撃が強くなります。');
+  } else {
+    wallCount++;
+    updateStatus(wallCount === 2
+      ? '床の左右を2本の指でつかんで運んでください。両方の指を離すと設置します。'
+      : 'もう1枚、壁をドラッグしてください。');
+  }
+}
+
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  document.addEventListener(type, finish);
+}
+
+function checkCollapse(ms) {
+  if (collapsed) return;
+  const falling = pieces.some(({ body, roof }) =>
+    Math.abs(body.angle) > (roof ? .84 : .94) ||
+    (roof && body.bounds.max.y >= -.5)
+  );
+  unstableFor = falling ? unstableFor + ms : 0;
+
+  if (unstableFor >= 900) {
+    collapsed = true;
+    clearDrags();
+    updateStatus('建物が崩れました。「やり直す」で再挑戦できます。');
+  }
+}
+
+function drawPiece(piece, x, y, angle) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.fillStyle = piece.color;
+  ctx.fillRect(-piece.width / 2, -piece.height / 2, piece.width, piece.height);
+  ctx.fillStyle = '#ffffff35';
+  ctx.fillRect(-piece.width / 2, -piece.height / 2, 4, piece.height);
+  ctx.restore();
+}
+
+function draw() {
+  const width = board.clientWidth;
+  const height = board.clientHeight;
+  if (!width || !height) return;
+
+  const pixelRatio = window.devicePixelRatio || 1;
+  const pixelsWide = Math.round(width * pixelRatio);
+  const pixelsHigh = Math.round(height * pixelRatio);
+  if (board.width !== pixelsWide || board.height !== pixelsHigh) {
+    board.width = pixelsWide;
+    board.height = pixelsHigh;
+  }
+
+  // Fit all placed pieces, including falling pieces, while keeping the ground visible.
+  let minX = -192.5, maxX = 192.5, minY = -170, maxY = 0;
+  for (const {body} of pieces) {
+    minX = Math.min(minX, body.bounds.min.x - 24);
+    maxX = Math.max(maxX, body.bounds.max.x + 24);
+    minY = Math.min(minY, body.bounds.min.y - 110);
+    maxY = Math.max(maxY, body.bounds.max.y);
+  }
+  for(const drag of activeDrags()) if(drag.sensorBase && (sensorSeen||motionSeen) && (!drag.piece.roof || drag.points.size===2 || drag.frozenSensor)) {const o=sensorOffset(drag);minY=Math.min(minY,-drag.piece.height-40+o.y);const x=drag.baseWorldX+o.x;minX=Math.min(minX,x-drag.piece.width);maxX=Math.max(maxX,x+drag.piece.width);}
+  const scale = Math.min(1.25, width / (2 * Math.max(-minX, maxX)),
+    Math.max(1, height - 54) / (maxY - minY));
+  const camera = maxY;
+  view = { width, height, scale, camera };
+
+  ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+  ctx.fillStyle = '#10232d';
+  ctx.fillRect(0, 0, width, height);
+  ctx.save();
+  ctx.translate(width / 2, height - 30 - camera * scale);
+  ctx.scale(scale, scale);
+
+  const left = -width / (2 * scale);
+  const top = camera + (30 - height) / scale;
+  const bottom = camera + 30 / scale;
+  ctx.strokeStyle = '#203b47';
+  ctx.lineWidth = 1 / scale;
+  ctx.beginPath();
+  for (let x = Math.ceil(left / 24) * 24; x <= -left; x += 24) {
+    ctx.moveTo(x, top);
+    ctx.lineTo(x, bottom);
+  }
+  for (let y = Math.ceil(top / 24) * 24; y <= bottom; y += 24) {
+    ctx.moveTo(left, y);
+    ctx.lineTo(-left, y);
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = '#253e49';
+  ctx.fillRect(left, 0, -2 * left, 30 / scale);
+
+  for (const piece of pieces) {
+    const { position, angle } = piece.body;
+    drawPiece(piece, position.x, position.y, angle);
+  }
+  for (const drag of activeDrags()) {
+    if (!drag.ghost && motionOn && (sensorSeen||motionSeen) && !drag.piece.roof) {
+      drag.ghost=document.createElement('div');drag.ghost.className='ghost';
+      drag.ghost.style.width=drag.piece.width*view.scale+'px';drag.ghost.style.height=drag.piece.height*view.scale+'px';
+      drag.ghost.style.background=drag.piece.color;document.body.append(drag.ghost);
+    }
+    if (!drag.ghost) continue;
+    drag.ghost.style.left=drag.x+'px';
+    drag.ghost.style.top = (drag.y + sensorOffset(drag).y*view.scale) + 'px';
+    drag.ghost.style.transform = 'translate(-50%, -50%) rotate(' + heldAngle(drag) + 'rad)';
+    const target = targetAt(drag);
+    drag.ghost.hidden = Boolean(target);
+    if (!target) continue;
+    ctx.globalAlpha = target.blocked ? .20 : .78;
+    drawPiece(drag.piece, target.x, target.y, heldAngle(drag));
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
+
+document.querySelector('#reset').addEventListener('click', reset);
+
+const step = 1000 / 120;
+let previous = performance.now();
+let accumulated = 0;
+
+// Persistent local contact anchors: correct tangential drift, not centre position.
+const anchors = new Map();
+function local(body,p) {
+  const x=p.x-body.position.x,y=p.y-body.position.y,c=Math.cos(body.angle),q=Math.sin(body.angle);
+  return {x:c*x+q*y,y:-q*x+c*y};
+}
+function world(body,p) {
+  const c=Math.cos(body.angle),q=Math.sin(body.angle);
+  return {x:body.position.x+c*p.x-q*p.y,y:body.position.y+q*p.x+c*p.y};
+}
+function gripContacts() {
+  const live=new Set();
+  for(const pair of engine.pairs.list) {
+    if(!pair.isActive || pair.isSensor) continue;
+    const c=pair.collision,a=c.parentA,b=c.parentB;
+    for(let i=0;i<c.supportCount;i++) {
+      const p=c.supports[i]; if(!p) continue;
+      const key=pair.id+':'+p.body.id+':'+p.index;
+      live.add(key);
+      if(!anchors.has(key)) anchors.set(key,{a,b,pa:local(a,p),pb:local(b,p),t:c.tangent});
+      anchors.get(key).t=c.tangent;
+    }
+  }
+  for(const key of anchors.keys()) if(!live.has(key)) anchors.delete(key);
+  for(let pass=0;pass<24;pass++) for(const {a,b,pa,pb,t} of anchors.values()) {
+    const x=world(a,pa),y=world(b,pb);
+    const ra=(x.x-a.position.x)*t.y-(x.y-a.position.y)*t.x;
+    const rb=(y.x-b.position.x)*t.y-(y.y-b.position.y)*t.x;
+    const k=a.inverseMass+b.inverseMass+ra*ra*a.inverseInertia+rb*rb*b.inverseInertia;
+    if(!k) continue;
+    const j=-((x.x-y.x)*t.x+(x.y-y.y)*t.y)/k;
+    if(!a.isStatic){Body.setPosition(a,{x:a.position.x+j*t.x*a.inverseMass,y:a.position.y+j*t.y*a.inverseMass});Body.setAngle(a,a.angle+j*ra*a.inverseInertia);}
+    if(!b.isStatic){Body.setPosition(b,{x:b.position.x-j*t.x*b.inverseMass,y:b.position.y-j*t.y*b.inverseMass});Body.setAngle(b,b.angle-j*rb*b.inverseInertia);}
+  }
+}
+
+function frame(now) {
+  accumulated += Math.min(50, now - previous);
+  previous = now;
+  while (accumulated >= step) {
+    Engine.update(engine, step);
+    gripContacts();
+    checkCollapse(step);
+    accumulated -= step;
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+reset();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
