@@ -352,8 +352,8 @@ const buttons = buttonParts.map(part => {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'piece';
-  const label = part.roof ? '床・屋根' : String(parts.indexOf(part)+1);
-  button.setAttribute('aria-label', part.roof ? label : '高さ ' + label + ' の壁');
+  const label = String(parts.indexOf(part)+1);
+  button.setAttribute('aria-label', part.roof ? '床を置く' : '高さ ' + label + ' の壁');
 
   const swatch = document.createElement('span');
   swatch.className = 'swatch';
@@ -362,7 +362,8 @@ const buttons = buttonParts.map(part => {
   swatch.style.width = part.roof ? '32px' : '7px';
   swatch.style.height = part.roof ? '6px' : part.height * .48 + 'px';
   if(!part.roof){const shape=windowShape(part,1).map(([u,v])=>`${u*100},${v*100}`).join(' ');swatch.style.background='none';swatch.innerHTML=`<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="width:100%;height:100%;display:block"><path fill="#f2a5ad" fill-rule="evenodd" d="M0 0H100V100H0Z M${shape.replaceAll(' ',' L')}Z"/></svg>`;}
-  button.append(swatch, label);
+  button.append(swatch);
+  if (!part.roof) button.append(label);
   tray.append(button);
 
   button.addEventListener('pointerdown', event => {
@@ -401,8 +402,10 @@ roofButton.querySelector('.swatch').style.width = '265px';
 roofButton.querySelector('.swatch').style.height = '12px';
 for (const side of ['left', 'right']) {
   const grip = document.createElement('span');
-  grip.textContent = '●';
-  grip.style.cssText = 'position:absolute;top:12px;color:#b9d9c4;pointer-events:none;' + side + ':10%;';
+  grip.textContent = '🤏';
+  grip.setAttribute('aria-hidden','true');
+  grip.style.cssText = 'position:absolute;bottom:8px;font-size:24px;line-height:1;pointer-events:none;' + side + ':10%;';
+  if (side === 'left') grip.style.transform = 'scaleX(-1)';
   roofButton.append(grip);
 }
 function gripSide(event) {
@@ -941,7 +944,6 @@ function drawPiece(piece, x, y, angle) {
   ctx.restore();
 }
 
-const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 const overheadHold=650;
 const tiltDuration=2000;
 const introDuration=overheadHold+tiltDuration;
@@ -1018,7 +1020,7 @@ function draw(now) {
     introElapsed=0;
     introFrame=null;
   }
-  if(!c||pieces.length||reducedMotion.matches)introElapsed=introDuration;
+  if(!c||pieces.length)introElapsed=introDuration;
   if(introElapsed<introDuration&&document.visibilityState==='visible'){
     if(introFrame!==null)introElapsed+=Math.min(50,now-introFrame);
     introFrame=now;
