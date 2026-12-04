@@ -298,7 +298,87 @@ function makeWallBody(x,y,part,options){
   return b;
 }
 function makePiece(part,x,y,a){const options={...contact,...(part.roof ? roughFloor : {}),frictionAir:.002,density:part.roof ? .00008 : .00035,sleepThreshold:45};const body=part.roof?Bodies.rectangle(x,y,part.width,part.height,options):makeWallBody(x,y,part,options);Body.setAngle(body,a);return {...part,body};}
-function applyRoom(v){if(!v)return;const restoring=seenRound!==v.round;if(restoring){reset();seenRound=v.round;seenCount=0;}const moves=v.moves||{};while(seenCount<v.count){const m=moves['p'+seenCount];if(!m)break;const piece=makePiece(parts[m.part],m.x,m.y,m.a);Composite.add(engine.world,piece.body);piece.foldSide=m.foldSide??(piece.roof?0:(seenCount%3===0?1:-1));piece.initialRotation=m.rotation||null;piece.initialDepth=m.depth;piece.moveIndex=seenCount;pieces.push(piece);if(piece.roof){lastFloor=piece;wallCount=0;floors++;piece.flag=floors===8;}else wallCount++;seenCount++;}if(!trialMode&&(me!==host||restoring)&&v.pose&&v.pose.count===seenCount){v.pose.items?.forEach((p,i)=>{if(!pieces[i])return;const b=pieces[i].body;pieces[i].pose3=p.pose3||null;Body.setPosition(b,{x:p.x,y:p.y});Body.setAngle(b,p.a);Body.setVelocity(b,{x:p.vx,y:p.vy});Body.setAngularVelocity(b,p.av);});collapsed=!!v.pose.collapsed;}updateStatus(collapsed?'建物が崩れました。':'みんなで塔を積み上げましょう。');}
+const poseInterval=100;
+let poseInFlight=false, sentPoseKey='', receivedPoseKey='', lastPoseReceived=0;
+
+function interpolatedPose(piece,now){
+ const {body,pose3}=piece;
+ const blend=piece.poseBlend;
+ if(!blend||now>=blend.until){
+  piece.poseBlend=null;
+  return {x:body.position.x,y:body.position.y,a:body.angle,pose3};
+ }
+ const t=Math.max(0,(now-blend.start)/(blend.until-blend.start)), from=blend.from;
+ const lerp=(a,b)=>a+(b-a)*t;
+ let rotation=pose3;
+ if(from.pose3&&pose3){
+  const sign=from.pose3.q.reduce((dot,v,i)=>dot+v*pose3.q[i],0)<0?-1:1;
+  const q=from.pose3.q.map((v,i)=>lerp(v,sign*pose3.q[i]));
+  const length=Math.hypot(...q);
+  rotation={p:from.pose3.p.map((v,i)=>lerp(v,pose3.p[i])),q:q.map(v=>v/length)};
+ }
+ const delta=body.angle-from.a;
+ return {
+  x:lerp(from.x,body.position.x),y:lerp(from.y,body.position.y),
+  a:from.a+t*Math.atan2(Math.sin(delta),Math.cos(delta)),pose3:rotation
+ };
+}
+
+function applyRoom(v){
+ if(!v)return;
+ const restoring=seenRound!==v.round;
+ if(restoring){
+  reset();
+  seenRound=v.round;
+  seenCount=0;
+  receivedPoseKey='';
+  lastPoseReceived=0;
+ }
+ const moves=v.moves||{};
+ while(seenCount<v.count){
+  const m=moves['p'+seenCount];
+  if(!m)break;
+  const piece=makePiece(parts[m.part],m.x,m.y,m.a);
+  Composite.add(engine.world,piece.body);
+  piece.foldSide=m.foldSide??(piece.roof?0:(seenCount%3===0?1:-1));
+  piece.initialRotation=m.rotation||null;
+  piece.initialDepth=m.depth;
+  piece.moveIndex=seenCount;
+  pieces.push(piece);
+  if(piece.roof){lastFloor=piece;wallCount=0;floors++;piece.flag=floors===8;}
+  else wallCount++;
+  seenCount++;
+ }
+ const pose=v.pose;
+ if(!trialMode&&(me!==host||restoring)&&pose&&pose.count===seenCount){
+  const key=pose.sample==null?JSON.stringify(pose):pose.sample;
+  if(key!==receivedPoseKey){
+   receivedPoseKey=key;
+   const now=performance.now();
+   const duration=lastPoseReceived?Math.min(220,Math.max(poseInterval,now-lastPoseReceived)):poseInterval;
+   lastPoseReceived=now;
+   pose.items?.forEach((p,i)=>{
+    const piece=pieces[i];
+    if(!piece)return;
+    if(!restoring&&me!==host){
+     const from=interpolatedPose(piece,now);
+     if(!from.pose3&&piece.initialRotation){
+      from.pose3={p:[from.x,-from.y,piece.initialDepth??p.pose3?.p[2]??0],q:piece.initialRotation};
+     }
+     piece.poseBlend={from,start:now,until:now+duration};
+    }
+    const b=piece.body;
+    piece.pose3=p.pose3||null;
+    Body.setPosition(b,{x:p.x,y:p.y});
+    Body.setAngle(b,p.a);
+    Body.setVelocity(b,{x:p.vx,y:p.vy});
+    Body.setAngularVelocity(b,p.av);
+   });
+   collapsed=!!pose.collapsed;
+  }
+ }
+ updateStatus(collapsed?'建物が崩れました。':'みんなで塔を積み上げましょう。');
+}
 async function submitWallPair(pair){
  if(!connected||pending||!snapshot)return;
  pending=true;const round=seenRound;
@@ -313,8 +393,30 @@ async function submitPiece(piece){if(!connected||pending||!snapshot||retryWall)r
   move.rotation=piece.initialRotation;
  }
  try{const result=await gameTransaction(v=>{if(!v||v.round!==round||v.pose?.collapsed||(trialMode&&collapsed))return;const count=v.count||0;if((count%3===2)!==piece.roof||!allowedPart(v,part))return;v.moves=v.moves||{};v.moves['p'+count]=move;v.count=count+1;if(piece.roof){const c=v.cards;c.discard=c.discard||[];const used=Object.entries(c.picks||{}).filter(([id])=>c.hands[id]);for(const [id,i] of used)c.discard.push(...c.hands[id].splice(i,1));for(const [id] of used)c.hands[id].push(drawCard(c));delete c.picks;delete c.build;delete c.winner;delete c.candidates;delete c.shuffleUntil;c.phase='settle';c.settleUntil=Date.now()+1800;}return v;});if(!result.committed)status.textContent='他のプレイヤーが先に設置しました。';}catch(e){status.textContent='送信失敗：'+e.message;}finally{pending=false;}}
-function syncPose(now){if(trialMode||!joined||!connected||host!==me||!snapshot||now-lastSync<100)return;lastSync=now;const pose={count:seenCount,collapsed,items:pieces.map(({body:b})=>({x:b.position.x,y:b.position.y,a:b.angle,vx:b.velocity.x,vy:b.velocity.y,av:b.angularVelocity,pose3:pieces.find(p=>p.body===b)?.pose3||null}))};const round=seenRound;gameTransaction(v=>{if(!v||v.round!==round||v.count!==pose.count)return;v.pose=pose;return v;},{applyLocally:false}).catch(()=>{});}
-
+function syncPose(now){
+ if(trialMode||!joined||!connected||host!==me||!snapshot||poseInFlight||now-lastSync<poseInterval)return;
+ lastSync=now;
+ const round=seenRound;
+ const position=n=>Math.round(n*100)/100;
+ const angle=n=>Math.round(n*10000)/10000;
+ const items=pieces.map(({body:b,pose3})=>({
+  x:position(b.position.x),y:position(b.position.y),a:angle(b.angle),
+  vx:position(b.velocity.x),vy:position(b.velocity.y),av:angle(b.angularVelocity),
+  pose3:pose3?{p:pose3.p.map(position),q:pose3.q.map(angle),v:pose3.v.map(position),av:pose3.av.map(angle)}:null
+ }));
+ const pose={count:seenCount,collapsed,items};
+ const key=JSON.stringify([round,pose]);
+ if(key===sentPoseKey)return;
+ pose.sample=Date.now();
+ poseInFlight=true;
+ gameTransaction(v=>{
+  if(!v||v.round!==round||v.count!==pose.count)return;
+  v.pose=pose;
+  return v;
+ },{applyLocally:false}).then(result=>{
+  if(result.committed)sentPoseKey=key;
+ }).catch(()=>{}).finally(()=>{poseInFlight=false;});
+}
 
 const board = document.querySelector('#board');
 const ctx = board.getContext('2d');
@@ -544,6 +646,49 @@ function wallBoxes(wall){
   };
  });
 }
+const boxFaces3=[
+ [0,1,3,2],[4,5,7,6],[0,1,5,4],[2,3,7,6],[0,2,6,4],[1,3,7,5]
+];
+
+// Find the highest point of the wall box inside the floor's hexagonal footprint.
+function clippedWallTop(center,rotation,extents,width){
+ const {Vec3}=CANNON, depth=width*.72, slope=width/(2*depth);
+ const planes=[
+  [0,1,depth/2],[0,-1,depth/2],
+  [1,slope,width/2],[1,-slope,width/2],[-1,slope,width/2],[-1,-slope,width/2]
+ ];
+ const distance=(point,[x,z,limit])=>limit-x*point.x-z*point.z;
+ const vertices=[];
+ for(const x of [-extents.x,extents.x]){
+  for(const y of [-extents.y,extents.y]){
+   for(const z of [-extents.z,extents.z]){
+    vertices.push(center.vadd(rotation.vmult(new Vec3(x,y,z))));
+   }
+  }
+ }
+ if(planes.some(plane=>vertices.every(v=>distance(v,plane)<0)))return -Infinity;
+ let top=-Infinity;
+ for(const face of boxFaces3){
+  let polygon=face.map(i=>vertices[i]);
+  for(const plane of planes){
+   const clipped=[];
+   for(let i=0;i<polygon.length;i++){
+    const a=polygon[i],b=polygon[(i+1)%polygon.length];
+    const da=distance(a,plane),db=distance(b,plane);
+    if(da>=0)clipped.push(a);
+    if((da<0)!==(db<0)){
+     const edge=new Vec3();
+     a.lerp(b,da/(da-db),edge);
+     clipped.push(edge);
+    }
+   }
+   polygon=clipped;
+   if(!polygon.length)break;
+  }
+  for(const point of polygon)top=Math.max(top,point.y);
+ }
+ return top;
+}
 // Use the same wall geometry for preview, release and authoritative placement.
 function floorClearance(position,rotation,height,walls,support,width){
  const {Vec3,Quaternion}=CANNON;
@@ -567,7 +712,11 @@ function floorClearance(position,rotation,height,walls,support,width){
    if(width){
     const peak=center.vadd(boxRotation.vmult(new Vec3(Math.sign(axis.x)*h.x,Math.sign(axis.y)*h.y,Math.sign(axis.z)*h.z)));
     const local=inverse.vmult(peak.vsub(position)), depth=width*.72;
-    if(Math.abs(local.z)>depth/2||Math.abs(local.x)>width/2-Math.abs(local.z)*width/(2*depth))continue;
+    if(Math.abs(local.z)>depth/2||Math.abs(local.x)>width/2-Math.abs(local.z)*width/(2*depth)){
+     const clipped=clippedWallTop(inverse.vmult(center.vsub(position)),inverse.mult(boxRotation),h,width);
+     top=Math.max(top,position.dot(normal)+clipped);
+     continue;
+    }
    }
    top=Math.max(top,center.dot(normal)+Math.abs(axis.x)*h.x+Math.abs(axis.y)*h.y+Math.abs(axis.z)*h.z);
   }
@@ -618,8 +767,11 @@ function physics3(ms){if(!pieces.length&&!world3)return;if(!world3)init3();for(c
   if(!p.roof||debrisDrag?.q===r.q)continue;
   const walls=supportingWalls(pieces.slice(0,pieces.indexOf(p)),r.support);
   const candidates=walls.filter(wall=>{
+   if(!bodies3.has(wall))return false;
    const clearance=floorClearance(r.q.position,r.q.quaternion,p.height,[wall],r.support,p.width);
-   return clearance!==null&&clearance<=.75;
+   // A wall can enter the footprint during the step. Check its height before entry.
+   const before=clearance??floorClearance(r.q.position,r.q.quaternion,p.height,[wall],r.support);
+   return before!==null&&before<=.75;
   });
   if(candidates.length)floorSupports.set(p,candidates);
  }
@@ -631,7 +783,7 @@ function physics3(ms){if(!pieces.length&&!world3)return;if(!world3)init3();for(c
   // Preserve the solver's small contact overlap, but stop a wall top crossing the slab.
   if(overlap===null||overlap<=.5)continue;
   q.position.y+=overlap-.5;
-  q.velocity.y=Math.max(0,q.velocity.y);
+  q.velocity.y=0;
   q.aabbNeedsUpdate=true;
  }
  if(!collapsed){
@@ -1209,8 +1361,9 @@ function draw(now) {
   ctx.restore();
 
   for (const piece of pieces) {
-    const { position, angle } = piece.body;
-    if(actionMode===0&&breathDrag?.piece===piece){ctx.globalAlpha=.65;drawPiece(piece,position.x+breathDrag.dx/scale,position.y+breathDrag.dy/scale,angle);ctx.globalAlpha=1;}else drawPiece(piece, position.x, position.y, angle);
+    const {x,y,a,pose3}=interpolatedPose(piece,now);
+    if(actionMode===0&&breathDrag?.piece===piece){ctx.globalAlpha=.65;drawPiece(piece,x+breathDrag.dx/scale,y+breathDrag.dy/scale,a);ctx.globalAlpha=1;}
+    else drawPiece(pose3===piece.pose3?piece:{...piece,pose3},x,y,a);
   }
   if(statuePreview){ctx.globalAlpha=statuePreview.invalid?.10:1;drawPiece(statuePreview,statuePreview.body.position.x,statuePreview.body.position.y,statuePreview.body.angle);ctx.globalAlpha=1;}
   for (const drag of activeDrags()) {
