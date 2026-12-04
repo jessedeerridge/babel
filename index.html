@@ -788,11 +788,14 @@ function targetAt(drag) {
     const rotation=new CANNON.Quaternion();
     rotation.setFromAxisAngle(new CANNON.Vec3(0,0,1),-body.angle);
     const clearance=floorClearance(center,rotation,drag.piece.height,walls,lastFloor);
-    const snapDistance=16;
-    if(clearance===null||clearance>snapDistance)blocked=true;
-    else if(clearance>=-snapDistance){
-      y-=clearance;
-      Body.setPosition(body,{x,y});
+    const maxRecoverableOverlap=16;
+    if(clearance===null||clearance>maxRecoverableOverlap)blocked=true;
+    else {
+      if(clearance>0){
+        // Leave a small gap so a corrected floor falls onto the walls.
+        y-=clearance+.5;
+        Body.setPosition(body,{x,y});
+      }
       // The support plane already separates the floor from these walls in 3D.
       obstacles=obstacles.filter(obstacle=>!walls.some(wall=>wall.body===obstacle));
     }
