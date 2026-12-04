@@ -127,7 +127,8 @@ button{background:var(--paper);border:1px solid #cfc1aa;color:var(--ink);border-
 </style>
 <style>
 #cards.building-self,
-#cards.dragging-statue{display:none}
+#game.placing-statue #cards,
+#game.placing-statue #played{display:none}
  .shuffling .played-item{animation:tableShuffle 2.4s both;will-change:transform;transform-origin:center;z-index:calc(var(--i) + 1);}
 @keyframes tableShuffle{
 0%{transform:translate(0,0);animation-timing-function:cubic-bezier(.3,.1,.25,1)}
@@ -407,8 +408,8 @@ for (const side of ['left', 'right']) {
   const grip = document.createElement('span');
   grip.textContent = '🤏';
   grip.setAttribute('aria-hidden','true');
-  grip.style.cssText = 'position:absolute;bottom:calc(100% + 2px);font-size:24px;line-height:1;pointer-events:none;' + side + ':10%;';
-  if (side === 'left') grip.style.transform = 'scaleX(-1)';
+  grip.style.cssText = 'position:absolute;top:50%;font-size:24px;line-height:1;pointer-events:none;' + side + ':10%;';
+  grip.style.transform = side === 'left' ? 'translateY(-50%) scaleX(-1)' : 'translateY(-50%)';
   roofSwatch.append(grip);
 }
 function gripSide(event) {
@@ -968,7 +969,7 @@ let introRound=null, introElapsed=introDuration, introFrame=null;
 const blockedWallOpacity = .03;
 
 function draw(now) {
-  $('cards').classList.toggle('dragging-statue', !!statuePreview);
+  $('game').classList.toggle('placing-statue', canPlaceStatue());
   const width = board.clientWidth;
   const height = board.clientHeight;
   if (!width || !height) return;
@@ -1151,8 +1152,12 @@ function cardLabel(n){return typeof n==='string'?actionNames[Number(n.slice(1))]
 function finishAction(){breathDrag=null;clearActionClock();actionMode=null;grow=null;statuePreview=null;cardTx(v=>{const c=v.cards;if(c.phase!=='action'||c.order[c.turn]!==me)return;const used=Object.entries(c.picks||{}).filter(([id,i])=>typeof i==='number'&&c.hands[id]);c.discard=c.discard||[];for(const [id,i] of used)c.discard.push(...c.hands[id].splice(i,1));for(const [id] of used)c.hands[id].push(drawCard(c));for(const k of ['picks','build','winner','candidates','resultOrder','shuffleUntil','action'])delete c[k];c.phase='settle';c.settleUntil=Date.now()+1800;return v;});}
 let actionSerial='', actionDeadline=0, actionReady=0;
 function clearActionClock(){$('breathDone').hidden=true;actionDeadline=0;actionReady=0;$('actionCountdown').hidden=true;}
-function tickAction(now){const c=snapshot?.cards;const show=!!(trialMode&&joined&&c?.phase==='action'&&c.action===1&&!collapsed&&!snapshot?.result);statueButton.hidden=!show;if(show){statueButton.disabled=false;tray.style.display='grid';}if(actionMode===0){$('breathDone').hidden=now<actionReady||collapsed;$('breathDone').textContent=`終了（壁 ${[...breathTargets].filter(q=>!q.roof).length}・床 ${[...breathTargets].filter(q=>q.roof).length}）`;if(collapsed)finishAction();return;}if(actionMode!==2||!actionDeadline)return;const remaining=actionDeadline-now;$('actionCountdown').hidden=now<actionReady;$('actionCountdown').textContent=Math.max(0,Math.ceil(remaining/1000))+' 秒';if(remaining<=0||collapsed){finishAction();}}
-function renderActions(){statueButton.hidden=!(trialMode&&snapshot?.cards?.phase==='action'&&snapshot.cards.action===1&&!collapsed);const el=$('actionCards');el.hidden=!trialMode||!!snapshot?.result||snapshot?.cards?.phase==='action'||snapshot?.cards?.phase==='roof'||!!wallCount||!!pending||activeDrags().size>0;if(!trialMode||snapshot?.result)return;const c=snapshot?.cards;const active=c?.order[c.turn]===me;if(!el.children.length){actionNames.forEach((name,i)=>{const b=document.createElement('button');b.innerHTML=`<svg viewBox="0 0 64 64">${actionArt[i]}</svg>${name}`;b.onclick=()=>{if(collapsed||pending||wallCount||activeDrags().size)return;cardTx(v=>{const c=v.cards;if(!c||c.phase!=='build'||c.order[c.turn]!==me||v.result)return;c.action=i;c.phase='action';return v;});};el.append(b);});}Array.from(el.children).forEach((b,i)=>{b.disabled=!c||c.phase!=='build'||!active||!!wallCount||!!pending||!!collapsed||activeDrags().size>0;b.classList.toggle('active',c?.picks?.[me]==='a'+i||active&&c?.phase==='action'&&c.action===i);});if(active&&c.phase==='action'){const key=snapshot.round+':'+c.serial+':'+c.action;if(actionSerial!==key){actionSerial=key;actionMode=c.action;growChosen=null;actionReady=performance.now()+1200;if(actionMode===2){actionDeadline=actionReady+5000;}if(actionMode===0){breathWalls=0;breathFloors=0;breathDrag=null;const built=pieces.filter(q=>!q.statue);const top=built.length?Math.max(...built.map(q=>Math.floor((q.moveIndex??built.indexOf(q))/3))):-1;breathTargets=new Set(built.filter(q=>Math.floor((q.moveIndex??built.indexOf(q))/3)===top));}}}else {actionMode=null;clearActionClock();}}
+function canPlaceStatue(){
+ const c=snapshot?.cards;
+ return trialMode&&joined&&c?.phase==='action'&&c.action===1&&!collapsed&&!snapshot?.result;
+}
+function tickAction(now){const show=canPlaceStatue();statueButton.hidden=!show;if(show){statueButton.disabled=false;tray.style.display='grid';}if(actionMode===0){$('breathDone').hidden=now<actionReady||collapsed;$('breathDone').textContent=`終了（壁 ${[...breathTargets].filter(q=>!q.roof).length}・床 ${[...breathTargets].filter(q=>q.roof).length}）`;if(collapsed)finishAction();return;}if(actionMode!==2||!actionDeadline)return;const remaining=actionDeadline-now;$('actionCountdown').hidden=now<actionReady;$('actionCountdown').textContent=Math.max(0,Math.ceil(remaining/1000))+' 秒';if(remaining<=0||collapsed){finishAction();}}
+function renderActions(){statueButton.hidden=!canPlaceStatue();const el=$('actionCards');el.hidden=!trialMode||!!snapshot?.result||snapshot?.cards?.phase==='action'||snapshot?.cards?.phase==='roof'||!!wallCount||!!pending||activeDrags().size>0;if(!trialMode||snapshot?.result)return;const c=snapshot?.cards;const active=c?.order[c.turn]===me;if(!el.children.length){actionNames.forEach((name,i)=>{const b=document.createElement('button');b.innerHTML=`<svg viewBox="0 0 64 64">${actionArt[i]}</svg>${name}`;b.onclick=()=>{if(collapsed||pending||wallCount||activeDrags().size)return;cardTx(v=>{const c=v.cards;if(!c||c.phase!=='build'||c.order[c.turn]!==me||v.result)return;c.action=i;c.phase='action';return v;});};el.append(b);});}Array.from(el.children).forEach((b,i)=>{b.disabled=!c||c.phase!=='build'||!active||!!wallCount||!!pending||!!collapsed||activeDrags().size>0;b.classList.toggle('active',c?.picks?.[me]==='a'+i||active&&c?.phase==='action'&&c.action===i);});if(active&&c.phase==='action'){const key=snapshot.round+':'+c.serial+':'+c.action;if(actionSerial!==key){actionSerial=key;actionMode=c.action;growChosen=null;actionReady=performance.now()+1200;if(actionMode===2){actionDeadline=actionReady+5000;}if(actionMode===0){breathWalls=0;breathFloors=0;breathDrag=null;const built=pieces.filter(q=>!q.statue);const top=built.length?Math.max(...built.map(q=>Math.floor((q.moveIndex??built.indexOf(q))/3))):-1;breathTargets=new Set(built.filter(q=>Math.floor((q.moveIndex??built.indexOf(q))/3)===top));}}}else {actionMode=null;clearActionClock();}}
 let breathWalls=0,breathFloors=0,breathDrag=null,breathTargets=new Set();
 $('breathDone').onclick=()=>{if(actionMode===0&&performance.now()>=actionReady)finishAction();};
 function removeBreathPiece(piece){if(!breathTargets.has(piece)||!pieces.includes(piece))return;breathTargets.delete(piece);if(piece.roof){breathFloors++;floors=Math.max(0,floors-1);}else breathWalls++;Composite.remove(engine.world,piece.body);pieces.splice(pieces.indexOf(piece),1);lastFloor=[...pieces].reverse().find(q=>q.roof)||null;updateStatus('');if(!breathTargets.size)finishAction();}
