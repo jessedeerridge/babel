@@ -471,26 +471,47 @@ function placementDepth(support,walls=[]){
  const depth=p=>bodies3.get(p)?.q.position.z??p?.pose3?.p[2]??0;
  return walls.length?walls.reduce((sum,p)=>sum+depth(p),0)/walls.length:depth(support);
 }
-// Start new floors outside the supporting wall shapes in either mode.
-function clearFloorPenetration(floor,walls,height){
- const normal=floor.quaternion.vmult(new CANNON.Vec3(0,1,0));
- if(normal.y<=.5)return;
- const bottom=floor.position.dot(normal)-height/2;
+function wallBoxes(wall){
+ const {Vec3,Quaternion}=CANNON;
+ const side=wall.foldSide??1, dx=side*wall.width*.92;
+ return [-62.5,62.5].map(dz=>{
+  const rotation=new Quaternion();
+  rotation.setFromAxisAngle(new Vec3(0,1,0),Math.atan2(dx,dz));
+  return {
+   halfExtents:new Vec3(1.21,wall.height/2,Math.hypot(dx,dz)/2),
+   offset:new Vec3(-side*wall.width*.04,(wallCenter-.5)*wall.height,dz/2),
+   rotation
+  };
+ });
+}
+// Use the same wall geometry for preview, release and authoritative placement.
+function floorClearance(position,rotation,height,walls,support){
+ const {Vec3,Quaternion}=CANNON;
+ const normal=rotation.vmult(new Vec3(0,1,0));
+ if(normal.y<=.5)return 0;
+ const bottom=position.dot(normal)-height/2;
  let top=bottom;
- for(const {q} of walls.map(w=>bodies3.get(w)).filter(Boolean)){
-  for(const [i,shape] of q.shapes.entries()){
-   const center=q.position.vadd(q.quaternion.vmult(q.shapeOffsets[i]));
-   const orientation=q.quaternion.mult(q.shapeOrientations[i]);
-   const axis=orientation.conjugate().vmult(normal);
-   const h=shape.halfExtents;
+ for(const wall of walls){
+  const body=bodies3.get(wall)?.q, pose=wall.pose3;
+  const orientation=body?.quaternion??new Quaternion(...(pose?.q??wall.initialRotation??[0,0,0,1]));
+  if(!body&&!pose&&!wall.initialRotation)orientation.setFromAxisAngle(new Vec3(0,0,1),-wall.body.angle);
+  const origin=body?.position??(pose
+   ? new Vec3(...pose.p).vadd(orientation.vmult(new Vec3(0,(.5-wallCenter)*wall.height,0)))
+   : new Vec3(wall.body.position.x,-wall.body.position.y,placementDepth(support)));
+  for(const box of wallBoxes(wall)){
+   const center=origin.vadd(orientation.vmult(box.offset));
+   const axis=orientation.mult(box.rotation).conjugate().vmult(normal);
+   const h=box.halfExtents;
    top=Math.max(top,center.dot(normal)+Math.abs(axis.x)*h.x+Math.abs(axis.y)*h.y+Math.abs(axis.z)*h.z);
   }
  }
- floor.position.y+=(top-bottom)/normal.y;
+ return (top-bottom)/normal.y;
 }
-function create3(p){const C=CANNON,b=p.body,h=p.height,w=p.width, side=p.foldSide??1;const q=new C.Body({mass:pieceMass3(p),linearDamping:.04,angularDamping:.06});
- if(p.roof)q.addShape(hex3(w,h));else if(p.statue)q.addShape(new C.Box(new C.Vec3(w/2,h/2,w/2)));else{for(const sign of [-1,1]){const dx=side*w*.92,dz=sign*62.5,len=Math.hypot(dx,dz),rot=new C.Quaternion();rot.setFromAxisAngle(new C.Vec3(0,1,0),Math.atan2(dx,dz));q.addShape(new C.Box(new C.Vec3(1.21,h/2,len/2)),new C.Vec3(-side*w*.04,(wallCenter-.5)*h,dz/2),rot);}}
- const a=b.angle,off=p.roof||p.statue?0:(.5-wallCenter)*h;const idx=pieces.indexOf(p), prior=pieces.slice(0,idx), support=prior.filter(v=>v.roof).at(-1), walls=p.roof?supportingWalls(prior,support):[];const depth=placementDepth(support,walls);q.position.set(b.position.x-Math.sin(a)*off,-b.position.y-Math.cos(a)*off,depth);q.quaternion.setFromAxisAngle(new C.Vec3(0,0,1),-a);if(p.initialRotation){q.quaternion.set(...p.initialRotation);const up=q.quaternion.vmult(new C.Vec3(0,1,0));q.position.set(b.position.x-up.x*off,-b.position.y-up.y*off,depth-up.z*off);}if(p.pose3){q.position.set(...p.pose3.p);q.quaternion.set(...p.pose3.q);if(p.pose3.v)q.velocity.set(...p.pose3.v);if(p.pose3.av)q.angularVelocity.set(...p.pose3.av);}if(p.roof&&!p.pose3)clearFloorPenetration(q,walls,h);if(!p.roof&&!p.statue)q.position.vadd(q.quaternion.vmult(new C.Vec3(0,(.5-wallCenter)*h,0)),q.position);world3.addBody(q);bodies3.set(p,{q,h, support, firstFloorContact:p.roof&&!p.pose3?null:-Infinity, gentle:!p.roof&&!p.statue&&!p.pose3, landed:false});return q;}
+function create3(p){const C=CANNON,b=p.body,h=p.height,w=p.width;const q=new C.Body({mass:pieceMass3(p),linearDamping:.04,angularDamping:.06});
+ if(p.roof)q.addShape(hex3(w,h));else if(p.statue)q.addShape(new C.Box(new C.Vec3(w/2,h/2,w/2)));else{
+  for(const box of wallBoxes(p))q.addShape(new C.Box(box.halfExtents),box.offset,box.rotation);
+ }
+ const a=b.angle,off=p.roof||p.statue?0:(.5-wallCenter)*h;const idx=pieces.indexOf(p), prior=pieces.slice(0,idx), support=prior.filter(v=>v.roof).at(-1), walls=p.roof?supportingWalls(prior,support):[];const depth=placementDepth(support,walls);q.position.set(b.position.x-Math.sin(a)*off,-b.position.y-Math.cos(a)*off,depth);q.quaternion.setFromAxisAngle(new C.Vec3(0,0,1),-a);if(p.initialRotation){q.quaternion.set(...p.initialRotation);const up=q.quaternion.vmult(new C.Vec3(0,1,0));q.position.set(b.position.x-up.x*off,-b.position.y-up.y*off,depth-up.z*off);}if(p.pose3){q.position.set(...p.pose3.p);q.quaternion.set(...p.pose3.q);if(p.pose3.v)q.velocity.set(...p.pose3.v);if(p.pose3.av)q.angularVelocity.set(...p.pose3.av);}if(p.roof&&!p.pose3)q.position.y+=floorClearance(q.position,q.quaternion,h,walls,support);if(!p.roof&&!p.statue)q.position.vadd(q.quaternion.vmult(new C.Vec3(0,(.5-wallCenter)*h,0)),q.position);world3.addBody(q);bodies3.set(p,{q,h, support, firstFloorContact:p.roof&&!p.pose3?null:-Infinity, gentle:!p.roof&&!p.statue&&!p.pose3, landed:false});return q;}
 // Clip the folded card's actual bottom footprint against the supporting hexagon.
 function supportedCard3(p,q,base,support){
  const C=CANNON, inv=base?.quaternion.conjugate(), local=v=>base?inv.vmult(v.vsub(base.position)):v;
@@ -745,6 +766,14 @@ function targetAt(drag) {
   Body.setAngle(body, heldAngle(drag));
   // Allow edge placement; only actual piece overlap blocks placement.
   const blocked = edgeBlocked(drag.piece) || overlapsAny(body, Composite.allBodies(engine.world));
+  if (drag.piece.roof && !blocked) {
+    const walls=supportingWalls(pieces,lastFloor);
+    const center=new CANNON.Vec3(x,-y,placementDepth(lastFloor,walls));
+    const rotation=new CANNON.Quaternion();
+    rotation.setFromAxisAngle(new CANNON.Vec3(0,0,1),-body.angle);
+    y-=floorClearance(center,rotation,drag.piece.height,walls,lastFloor);
+    Body.setPosition(body,{x,y});
+  }
   return { x, y, blocked };
 }
 
