@@ -836,7 +836,7 @@ function physics3(ms){if(!pieces.length&&!world3)return;if(!world3)init3();for(c
  // A supported unloaded card is a passive visual attachment, not an infinite-mass collision piston.
  for(const [p,r] of bodies3){if(!r.gentle||!r.landed)continue;const q=r.q,base=bodies3.get(r.support)?.q;q.position.copy(base?base.position.vadd(base.quaternion.vmult(r.anchor)):r.anchor);q.quaternion.copy(base?base.quaternion.mult(r.rotation):r.rotation);q.velocity.set(0,0,0);q.angularVelocity.set(0,0,0);q.aabbNeedsUpdate=true;}
  let fallen=[];
- for(const [p,{q}] of bodies3){const up=q.quaternion.vmult(new CANNON.Vec3(0,1,0));const a=Math.atan2(up.x,up.y),off=p.roof||p.statue?0:(.5-wallCenter)*p.height;const geom=q.position.vsub(up.scale(off));Body.setPosition(p.body,{x:geom.x+up.x*off,y:-geom.y-up.y*off});Body.setAngle(p.body,a);p.pose3={p:[geom.x,geom.y,geom.z],q:[q.quaternion.x,q.quaternion.y,q.quaternion.z,q.quaternion.w],v:[q.velocity.x,q.velocity.y,q.velocity.z],av:[q.angularVelocity.x,q.angularVelocity.y,q.angularVelocity.z]};if(!p.statue&&up.y<.31&&debrisDrag?.q!==q)fallen.push(p);}
+ for(const [p,{q,support}] of bodies3){const up=q.quaternion.vmult(new CANNON.Vec3(0,1,0));const a=Math.atan2(up.x,up.y),off=p.roof||p.statue?0:(.5-wallCenter)*p.height;const geom=q.position.vsub(up.scale(off));Body.setPosition(p.body,{x:geom.x+up.x*off,y:-geom.y-up.y*off});Body.setAngle(p.body,a);p.pose3={p:[geom.x,geom.y,geom.z],q:[q.quaternion.x,q.quaternion.y,q.quaternion.z,q.quaternion.w],v:[q.velocity.x,q.velocity.y,q.velocity.z],av:[q.angularVelocity.x,q.angularVelocity.y,q.angularVelocity.z]};if(!p.statue&&debrisDrag?.q!==q&&(up.y<.31||(p.roof&&support&&q.position.y<=p.height/2+2)))fallen.push(p);}
  if(!collapsed){const top=pieces.slice(pieces.lastIndexOf(lastFloor)+1).filter(p=>!p.roof&&!p.statue);const single=top.length===2&&fallen.length===1&&top.includes(fallen[0]);if(single){retryWall=fallen[0];unstableFor=0;updateStatus('倒れた壁を拾って置き直してください。');}else if(fallen.length){unstableFor+=ms;if(unstableFor>=500){retryWall=null;failBalance();}}else{unstableFor=0;if(!debrisDrag)retryWall=null;}}
 }
 // Rounded geometry is built in object space, so adjoining faces share their edges.
@@ -1432,7 +1432,11 @@ function frame(now) {
   accumulated = Math.min(step*8, accumulated + Math.min(100, now - previous));
   previous = now;
   while (accumulated >= step) {
-    if(trialMode||!joined||host===me){growWall(step);physics3(step);}
+    if((trialMode||!joined||host===me)&&snapshot?.result?.reason!=='tower-complete'){
+      growWall(step);
+      physics3(step);
+      trackSettlement(step);
+    }
     accumulated -= step;
   }
   tickOutcome();
@@ -1508,9 +1512,61 @@ reset();
 
 function roleArt(role){const spy=role==='工作員';return `<svg viewBox="0 0 64 64" fill="#796044"><circle cx="32" cy="19" r="10"/><path d="M12 58L17 36Q32 25 47 36L52 58Z"/>${spy?'<path d="M15 20L32 3L49 20L43 29H21Z"/><path d="M23 20H41" stroke="#eee2c8" stroke-width="3"/>':'<path d="M18 17Q18 3 32 3Q46 3 46 17H51V21H13V17Z" fill="#ad9671"/>'}</svg>${role}`;}
 let lastCelebration=null;
-function renderRole(){const c=snapshot?.cards,role=c?.roles?.[me],el=$('roleCard'),r=snapshot?.result;el.hidden=!role;if(role)el.innerHTML=roleArt(role);$('roleResult').hidden=!r;const rain=$('coinRain');if(!r){lastCelebration=null;rain.replaceChildren();return;}const names=$('roleNames');names.replaceChildren();for(const id of c.order.filter(id=>c.roles[id]==='工作員')){const item=document.createElement('div');item.className='spyReveal';const tag=document.createElement('span');tag.className='spyTag';tag.textContent=members[id]?.name||id;const face=document.createElement('div');face.className='spyFace';face.innerHTML=roleArt('工作員');item.append(face,tag);names.append(item);}const key=snapshot.round+':'+r.winner;if(lastCelebration!==key){lastCelebration=key;rain.replaceChildren();if(role===r.winner){for(let i=0;i<65;i++){const coin=document.createElement('span');coin.className='goldCoin';coin.textContent='100';coin.style.left=Math.random()*100+'%';coin.style.setProperty('--duration',1.5+Math.random()*1.5+'s');coin.style.setProperty('--delay',Math.random()*1.5+'s');coin.style.setProperty('--drift',(Math.random()-.5)*140+'px');coin.style.setProperty('--fall',rain.clientHeight+65+'px');coin.addEventListener('animationend',()=>coin.remove(),{once:true});rain.append(coin);}}}}
+function renderRole(){const c=snapshot?.cards,role=c?.roles?.[me],el=$('roleCard'),r=snapshot?.result;el.hidden=!role;if(role)el.innerHTML=roleArt(role);$('roleResult').hidden=!r;const rain=$('coinRain');if(!r){lastCelebration=null;rain.replaceChildren();return;}const completed=r.reason?r.reason==='tower-complete':floors>=8&&!collapsed&&!snapshot.pose?.collapsed;const names=$('roleNames');names.replaceChildren();for(const id of c.order.filter(id=>c.roles[id]==='工作員')){const item=document.createElement('div');item.className='spyReveal';const tag=document.createElement('span');tag.className='spyTag';tag.textContent=members[id]?.name||id;const face=document.createElement('div');face.className='spyFace';face.innerHTML=roleArt('工作員');item.append(face,tag);names.append(item);}const key=snapshot.round+':'+r.winner+':'+completed;if(lastCelebration!==key){lastCelebration=key;rain.replaceChildren();if(completed&&role===r.winner){for(let i=0;i<65;i++){const coin=document.createElement('span');coin.className='goldCoin';coin.textContent='100';coin.style.left=Math.random()*100+'%';coin.style.setProperty('--duration',1.5+Math.random()*1.5+'s');coin.style.setProperty('--delay',Math.random()*1.5+'s');coin.style.setProperty('--drift',(Math.random()-.5)*140+'px');coin.style.setProperty('--fall',rain.clientHeight+65+'px');coin.addEventListener('animationend',()=>coin.remove(),{once:true});rain.append(coin);}}}}
 let outcomeBusy=false;
-function tickOutcome(){const c=snapshot?.cards;if(!joined||!c||snapshot.result||outcomeBusy||(!trialMode&&me!==host))return;const fail=collapsed;const settled=c.phase==='settle'&&Date.now()>=c.settleUntil;if(!fail&&!settled)return;const success=!fail&&floors>=8;outcomeBusy=true;gameTransaction(v=>{if(!v?.cards||v.result||v.round!==snapshot.round)return;const q=v.cards;if(fail||success){v.result={winner:success||q.roles?.[q.order[q.turn]]==='工作員'?'労働者':'工作員'};q.phase='ended';}else if(q.phase==='settle'){q.turn=trialMode?0:(q.turn+1)%q.order.length;q.serial++;q.phase='choose';delete q.settleUntil;}else return;return v;}).finally(()=>outcomeBusy=false);}
+let settlement=null;
+
+function trackSettlement(ms){
+ const c=snapshot?.cards;
+ if(c?.phase!=='settle'||snapshot.result||seenCount!==snapshot.count){
+  settlement=null;
+  return;
+ }
+ const key=settlementKey(snapshot);
+ if(settlement?.key!==key)settlement={key,elapsed:0,stable:0};
+ settlement.elapsed+=ms;
+ const steady=!collapsed&&!unstableFor&&!retryWall&&pieces.every(p=>{
+  const q=bodies3.get(p)?.q;
+  return q&&q.velocity.lengthSquared()<144&&q.angularVelocity.lengthSquared()<.04;
+ });
+ settlement.stable=steady?settlement.stable+ms:0;
+}
+
+function settlementKey(v){
+ return v.round+':'+v.cards.serial+':'+v.count;
+}
+
+function settledForOutcome(v){
+ return v.cards.phase==='settle'&&settlement?.key===settlementKey(v)&&
+  settlement.elapsed>=1800&&!unstableFor&&!retryWall&&
+  (floors<8||settlement.stable>=500);
+}
+
+function tickOutcome(){
+ const current=snapshot;
+ const c=current?.cards;
+ if(!joined||!c||current.result||outcomeBusy||(!trialMode&&me!==host))return;
+ if(!collapsed&&!settledForOutcome(current))return;
+ const key=settlementKey(current);
+ outcomeBusy=true;
+ gameTransaction(v=>{
+  if(!v?.cards||v.result||(!trialMode&&me!==host)||settlementKey(v)!==key)return;
+  const q=v.cards;
+  const failed=collapsed||v.pose?.collapsed;
+  if(!failed&&!settledForOutcome(v))return;
+  if(failed||floors>=8){
+   const winner=!failed||q.roles?.[q.order[q.turn]]==='工作員'?'労働者':'工作員';
+   v.result={winner,reason:failed?'collapse':'tower-complete'};
+   q.phase='ended';
+  }else{
+   q.turn=trialMode?0:(q.turn+1)%q.order.length;
+   q.serial++;
+   q.phase='choose';
+   delete q.settleUntil;
+  }
+  return v;
+ }).catch(e=>{status.textContent=e.message;}).finally(()=>{outcomeBusy=false;});
+}
 
 requestAnimationFrame(frame);
 </script>
