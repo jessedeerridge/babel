@@ -343,6 +343,17 @@ function applyRoom(v){
   piece.foldSide=m.foldSide??(piece.roof?0:(seenCount%3===0?1:-1));
   piece.initialRotation=m.rotation||null;
   piece.initialDepth=m.depth;
+  piece.placement=m.placement;
+  if(piece.placement&&!trialMode&&me!==host){
+   const now=performance.now();
+   const projected=projectPlacement(piece,lastFloor,pieces,p=>interpolatedPose(p,now));
+   if(projected){
+    Body.setPosition(piece.body,{x:projected.position.x,y:-projected.position.y});
+    Body.setAngle(piece.body,placementAngle(projected.rotation));
+    piece.initialRotation=quaternionValues(projected.rotation);
+    piece.initialDepth=projected.position.z;
+   }
+  }
   piece.moveIndex=seenCount;
   pieces.push(piece);
   if(piece.roof){lastFloor=piece;wallCount=0;floors++;piece.flag=floors===8;}
@@ -383,11 +394,12 @@ async function submitWallPair(pair){
  if(!connected||pending||!snapshot)return;
  pending=true;const round=seenRound;
  const left=pair.reduce((a,b)=>a.body.position.x<=b.body.position.x?a:b);
- const moves=pair.map(piece=>({foldSide:piece===left?1:-1,part:parts.findIndex(p=>!p.roof&&p.height===piece.height),x:piece.body.position.x,y:piece.body.position.y,a:piece.body.angle,rotation:piece.previewRotation||null,by:me}));
+ const readPose=placementView();
+ const moves=pair.map(piece=>({placement:recordPlacement(piece,readPose),foldSide:piece===left?1:-1,part:parts.findIndex(p=>!p.roof&&p.height===piece.height),x:piece.body.position.x,y:piece.body.position.y,a:piece.body.angle,rotation:piece.previewRotation||null,by:me}));
  try{await gameTransaction(v=>{if(!v||v.round!==round||v.pose?.collapsed||(trialMode&&collapsed)||(v.count||0)%3!==0)return;const c=v.cards;if(!c||c.phase!=='build'||c.order[c.turn]!==me)return;const expected=[...c.build].sort((a,b)=>a-b);const actual=moves.map(m=>m.part+1).sort((a,b)=>a-b);if(expected.length!==2||expected.some((n,i)=>n!==actual[i]))return;v.moves=v.moves||{};const count=v.count||0;moves.forEach((m,i)=>v.moves['p'+(count+i)]=m);v.count=count+2;return v;});}catch(e){status.textContent=e.message;}finally{pending=false;}
 }
-async function submitPiece(piece){if(!connected||pending||!snapshot||retryWall)return;pending=true;const part=parts.findIndex(p=>p.height===piece.height&&p.roof===piece.roof), b=piece.body, round=seenRound;
- const move={part,x:b.position.x,y:b.position.y,a:b.angle,by:me};
+async function submitPiece(piece,readPose){if(!connected||pending||!snapshot||retryWall)return;pending=true;const part=parts.findIndex(p=>p.height===piece.height&&p.roof===piece.roof), b=piece.body, round=seenRound;
+ const move={part,x:b.position.x,y:b.position.y,a:b.angle,by:me,placement:recordPlacement(piece,readPose)};
  if(piece.roof){
   move.depth=piece.initialDepth;
   move.rotation=piece.initialRotation;
@@ -633,6 +645,71 @@ function placementDepth(support,walls=[]){
  const depth=p=>bodies3.get(p)?.q.position.z??p?.pose3?.p[2]??0;
  return walls.length?walls.reduce((sum,p)=>sum+depth(p),0)/walls.length:depth(support);
 }
+function placementView(){
+ const now=performance.now(), poses=new Map();
+ return piece=>{
+  if(!poses.has(piece))poses.set(piece,interpolatedPose(piece,now));
+  return poses.get(piece);
+ };
+}
+
+function quaternionValues(q){return [q.x,q.y,q.z,q.w];}
+
+function placementAngle(rotation){
+ const up=rotation.vmult(new CANNON.Vec3(0,1,0));
+ return Math.atan2(up.x,up.y);
+}
+
+function placementFrame(support,readPose){
+ const {Vec3,Quaternion}=CANNON;
+ if(!support)return {position:new Vec3(),rotation:new Quaternion()};
+ const physical=readPose?null:bodies3.get(support)?.q;
+ if(physical)return {position:physical.position,rotation:physical.quaternion};
+ const view=readPose?.(support), pose=view?view.pose3:support.pose3;
+ const position=pose?new Vec3(...pose.p):new Vec3(view?.x??support.body.position.x,-(view?.y??support.body.position.y),support.initialDepth??0);
+ const rotation=new Quaternion();
+ if(pose?.q||support.initialRotation)rotation.set(...(pose?.q??support.initialRotation));
+ else rotation.setFromAxisAngle(new Vec3(0,0,1),-(view?.a??support.body.angle));
+ return {position,rotation};
+}
+
+function recordPlacement(piece,readPose){
+ const {Vec3,Quaternion}=CANNON;
+ const frame=placementFrame(lastFloor,readPose), inverse=frame.rotation.conjugate();
+ const position=new Vec3(piece.body.position.x,-piece.body.position.y,piece.initialDepth??frame.position.z);
+ const rotation=new Quaternion();
+ const initial=piece.roof?piece.initialRotation:piece.previewRotation;
+ if(initial)rotation.set(...initial);
+ else rotation.setFromAxisAngle(new Vec3(0,0,1),-piece.body.angle);
+ const offset=inverse.vmult(position.vsub(frame.position));
+ const placement={p:[offset.x,offset.y,offset.z],q:quaternionValues(inverse.mult(rotation))};
+ if(piece.roof){
+  const walls=supportingWalls(pieces,lastFloor);
+  const clearance=floorClearance(position,rotation,piece.height,walls,lastFloor,piece.width,readPose);
+  if(clearance!==null)placement.clearance=clearance;
+ }
+ return placement;
+}
+
+function projectPlacement(piece,support,prior,readPose){
+ const {Vec3,Quaternion}=CANNON;
+ const local=piece.placement;
+ if(!local?.p||!local?.q)return null;
+ const frame=placementFrame(support,readPose);
+ const position=frame.position.vadd(frame.rotation.vmult(new Vec3(...local.p)));
+ const rotation=frame.rotation.mult(new Quaternion(...local.q));
+ rotation.normalize();
+ if(piece.roof&&Number.isFinite(local.clearance)){
+  const walls=supportingWalls(prior,support);
+  const current=floorClearance(position,rotation,piece.height,walls,support,piece.width,readPose);
+  if(current!==null){
+   // Preserve the release gap across small differences in the two wall poses.
+   const correction=current-local.clearance;
+   if(Math.abs(correction)<=16)position.y+=correction;
+  }
+ }
+ return {position,rotation};
+}
 function wallBoxes(wall){
  const {Vec3,Quaternion}=CANNON;
  const side=wall.foldSide??1, dx=side*wall.width*.92;
@@ -690,7 +767,7 @@ function clippedWallTop(center,rotation,extents,width){
  return top;
 }
 // Use the same wall geometry for preview, release and authoritative placement.
-function floorClearance(position,rotation,height,walls,support,width){
+function floorClearance(position,rotation,height,walls,support,width,readPose){
  const {Vec3,Quaternion}=CANNON;
  const normal=rotation.vmult(new Vec3(0,1,0));
  if(!walls.length||normal.y<=.5)return null;
@@ -698,12 +775,12 @@ function floorClearance(position,rotation,height,walls,support,width){
  const inverse=rotation.conjugate();
  let top=-Infinity;
  for(const wall of walls){
-  const body=bodies3.get(wall)?.q, pose=wall.pose3;
+  const body=readPose?null:bodies3.get(wall)?.q, view=readPose?.(wall), pose=view?view.pose3:wall.pose3;
   const orientation=body?.quaternion??new Quaternion(...(pose?.q??wall.initialRotation??[0,0,0,1]));
-  if(!body&&!pose&&!wall.initialRotation)orientation.setFromAxisAngle(new Vec3(0,0,1),-wall.body.angle);
+  if(!body&&!pose&&!wall.initialRotation)orientation.setFromAxisAngle(new Vec3(0,0,1),-(view?.a??wall.body.angle));
   const origin=body?.position??(pose
    ? new Vec3(...pose.p).vadd(orientation.vmult(new Vec3(0,(.5-wallCenter)*wall.height,0)))
-   : new Vec3(wall.body.position.x,-wall.body.position.y,placementDepth(support)));
+   : new Vec3(view?.x??wall.body.position.x,-(view?.y??wall.body.position.y),wall.initialDepth??placementDepth(support)));
   for(const box of wallBoxes(wall)){
    const center=origin.vadd(orientation.vmult(box.offset));
    const boxRotation=orientation.mult(box.rotation);
@@ -727,7 +804,18 @@ function create3(p){const C=CANNON,b=p.body,h=p.height,w=p.width;const q=new C.B
  if(p.roof)q.addShape(hex3(w,h));else if(p.statue)q.addShape(new C.Box(new C.Vec3(w/2,h/2,w/2)));else{
   for(const box of wallBoxes(p))q.addShape(new C.Box(box.halfExtents),box.offset,box.rotation);
  }
- const a=b.angle,off=p.roof||p.statue?0:(.5-wallCenter)*h;const idx=pieces.indexOf(p), prior=pieces.slice(0,idx), support=prior.filter(v=>v.roof).at(-1), walls=p.roof?supportingWalls(prior,support):[];const depth=p.initialDepth??placementDepth(support,walls);q.position.set(b.position.x-Math.sin(a)*off,-b.position.y-Math.cos(a)*off,depth);q.quaternion.setFromAxisAngle(new C.Vec3(0,0,1),-a);if(p.initialRotation){q.quaternion.set(...p.initialRotation);const up=q.quaternion.vmult(new C.Vec3(0,1,0));q.position.set(b.position.x-up.x*off,-b.position.y-up.y*off,depth-up.z*off);}if(p.pose3){q.position.set(...p.pose3.p);q.quaternion.set(...p.pose3.q);if(p.pose3.v)q.velocity.set(...p.pose3.v);if(p.pose3.av)q.angularVelocity.set(...p.pose3.av);}if(p.roof&&!p.pose3)q.position.y+=Math.min(16,Math.max(0,floorClearance(q.position,q.quaternion,h,walls,support,w)??0));if(!p.roof&&!p.statue)q.position.vadd(q.quaternion.vmult(new C.Vec3(0,(.5-wallCenter)*h,0)),q.position);world3.addBody(q);bodies3.set(p,{q,h, support, gentle:!p.roof&&!p.statue&&!p.pose3, landed:false});return q;}
+ const a=b.angle,off=p.roof||p.statue?0:(.5-wallCenter)*h;const idx=pieces.indexOf(p), prior=pieces.slice(0,idx), support=prior.filter(v=>v.roof).at(-1), walls=p.roof?supportingWalls(prior,support):[];const depth=p.initialDepth??placementDepth(support,walls);q.position.set(b.position.x-Math.sin(a)*off,-b.position.y-Math.cos(a)*off,depth);q.quaternion.setFromAxisAngle(new C.Vec3(0,0,1),-a);if(p.initialRotation){q.quaternion.set(...p.initialRotation);const up=q.quaternion.vmult(new C.Vec3(0,1,0));q.position.set(b.position.x-up.x*off,-b.position.y-up.y*off,depth-up.z*off);}if(p.pose3){q.position.set(...p.pose3.p);q.quaternion.set(...p.pose3.q);if(p.pose3.v)q.velocity.set(...p.pose3.v);if(p.pose3.av)q.angularVelocity.set(...p.pose3.av);}if(p.roof&&!p.pose3&&!p.placement)q.position.y+=Math.min(16,Math.max(0,floorClearance(q.position,q.quaternion,h,walls,support,w)??0));if(!p.roof&&!p.statue)q.position.vadd(q.quaternion.vmult(new C.Vec3(0,(.5-wallCenter)*h,0)),q.position);if(p.placement&&!p.pose3){
+  const projected=projectPlacement(p,support,prior);
+  if(projected){
+   q.position.copy(projected.position);
+   q.quaternion.copy(projected.rotation);
+   if(p.roof){
+    const overlap=floorClearance(q.position,q.quaternion,h,walls,support,w);
+    if(overlap>0)q.position.y+=Math.min(16,overlap);
+   }
+  }
+ }
+ world3.addBody(q);bodies3.set(p,{q,h, support, gentle:!p.roof&&!p.statue&&!p.pose3, landed:false});return q;}
 // Clip the folded card's actual bottom footprint against the supporting hexagon.
 function supportedCard3(p,q,base,support){
  const C=CANNON, inv=base?.quaternion.conjugate(), local=v=>base?inv.vmult(v.vsub(base.position)):v;
@@ -1005,7 +1093,7 @@ function edgeBlocked(p){
  const limit=half-depth*width/(width*.72);
  return Math.abs(local)>limit-1;
 }
-function targetAt(drag) {
+function targetAt(drag,readPose=placementView()) {
   const rect = board.getBoundingClientRect();
   const {width,height,scale,camera}=view;
   const px=drag.x-rect.left,py=drag.y-rect.top;
@@ -1021,12 +1109,15 @@ function targetAt(drag) {
   let obstacles=Composite.allBodies(engine.world);
   if (drag.piece.roof && !blocked) {
     const walls=supportingWalls(pieces,lastFloor);
-    const center=new CANNON.Vec3(x,-y,placementDepth(lastFloor,walls));
+    const depth=walls.length
+      ? walls.reduce((sum,wall)=>sum+(readPose(wall).pose3?.p[2]??wall.initialDepth??0),0)/walls.length
+      : placementFrame(lastFloor,readPose).position.z;
+    const center=new CANNON.Vec3(x,-y,depth);
     const rotation=new CANNON.Quaternion();
     rotation.setFromAxisAngle(new CANNON.Vec3(0,0,1),-body.angle);
     drag.piece.initialDepth=center.z;
     drag.piece.initialRotation=[rotation.x,rotation.y,rotation.z,rotation.w];
-    const clearance=floorClearance(center,rotation,drag.piece.height,walls,lastFloor);
+    const clearance=floorClearance(center,rotation,drag.piece.height,walls,lastFloor,drag.piece.width,readPose);
     const maxRecoverableOverlap=16;
     if(clearance===null||clearance>maxRecoverableOverlap)blocked=true;
     else {
@@ -1073,7 +1164,8 @@ function finish(event) {
 
   drag.ghost?.remove();
   if (!released || !drag.ghost) return;
-  const target = targetAt(drag);
+  const readPose=placementView();
+  const target = targetAt(drag,readPose);
   if (!target) return;
   if (target.blocked) {
     status.textContent = 'その位置には置けません。支えのある位置で離してください。';
@@ -1081,7 +1173,7 @@ function finish(event) {
   }
 
   const { piece } = drag;
-  if(joined){submitPiece(piece);return;}
+  if(joined){submitPiece(piece,readPose);return;}
   Composite.add(engine.world, piece.body);
   pieces.push(piece);
 
