@@ -195,7 +195,7 @@ let roomRef=null, me=null, host=null, joined=false, connected=false, pending=fal
 let trialMode=false;
 const MIN_PLAYERS=2, MAX_PLAYERS=5;
 const canStartWith=count=>count>=MIN_PLAYERS&&count<=MAX_PLAYERS;
-let dragRef=null, remoteDrags={}, lastDragSync=0, lastDragPayload="";
+let dragRef=null, remoteDrags={}, lastDragSync=0, lastDragPayload="", placementPreview=null;
 let lastCardRender=""; let lastTurnPop=""; let members={}; let selectedPeople=new Set(); let choiceTurn="";
 const $=id=>document.getElementById(id);
 for(const id of ['player','room']){
@@ -396,7 +396,9 @@ async function submitWallPair(pair){
  const left=pair.reduce((a,b)=>a.body.position.x<=b.body.position.x?a:b);
  const readPose=placementView();
  const moves=pair.map(piece=>({placement:recordPlacement(piece,readPose),foldSide:piece===left?1:-1,part:parts.findIndex(p=>!p.roof&&p.height===piece.height),x:piece.body.position.x,y:piece.body.position.y,a:piece.body.angle,rotation:piece.previewRotation||null,by:me}));
- try{await gameTransaction(v=>{if(!v||v.round!==round||v.pose?.collapsed||(trialMode&&collapsed)||(v.count||0)%3!==0)return;const c=v.cards;if(!c||c.phase!=='build'||c.order[c.turn]!==me)return;const expected=[...c.build].sort((a,b)=>a-b);const actual=moves.map(m=>m.part+1).sort((a,b)=>a-b);if(expected.length!==2||expected.some((n,i)=>n!==actual[i]))return;v.moves=v.moves||{};const count=v.count||0;moves.forEach((m,i)=>v.moves['p'+(count+i)]=m);v.count=count+2;return v;});}catch(e){status.textContent=e.message;}finally{pending=false;}
+ const preview=holdPlacementPreview(moves);
+ let committed=false;
+ try{const result=await gameTransaction(v=>{if(!v||v.round!==round||v.pose?.collapsed||(trialMode&&collapsed)||(v.count||0)%3!==0)return;const c=v.cards;if(!c||c.phase!=='build'||c.order[c.turn]!==me)return;const expected=[...c.build].sort((a,b)=>a-b);const actual=moves.map(m=>m.part+1).sort((a,b)=>a-b);if(expected.length!==2||expected.some((n,i)=>n!==actual[i]))return;v.moves=v.moves||{};const count=v.count||0;moves.forEach((m,i)=>v.moves['p'+(count+i)]=m);v.count=count+2;return v;});committed=result.committed;}catch(e){status.textContent=e.message;}finally{finishPlacementPreview(preview,committed);}
 }
 async function submitPiece(piece,readPose){if(!connected||pending||!snapshot||retryWall)return;pending=true;const part=parts.findIndex(p=>p.height===piece.height&&p.roof===piece.roof), b=piece.body, round=seenRound;
  const move={part,x:b.position.x,y:b.position.y,a:b.angle,by:me,placement:recordPlacement(piece,readPose)};
@@ -404,7 +406,9 @@ async function submitPiece(piece,readPose){if(!connected||pending||!snapshot||re
   move.depth=piece.initialDepth;
   move.rotation=piece.initialRotation;
  }
- try{const result=await gameTransaction(v=>{if(!v||v.round!==round||v.pose?.collapsed||(trialMode&&collapsed))return;const count=v.count||0;if((count%3===2)!==piece.roof||!allowedPart(v,part))return;v.moves=v.moves||{};v.moves['p'+count]=move;v.count=count+1;if(piece.roof){const c=v.cards;c.discard=c.discard||[];const used=Object.entries(c.picks||{}).filter(([id])=>c.hands[id]);for(const [id,i] of used)c.discard.push(...c.hands[id].splice(i,1));for(const [id] of used)c.hands[id].push(drawCard(c));delete c.picks;delete c.build;delete c.winner;delete c.candidates;delete c.shuffleUntil;c.phase='settle';c.settleUntil=Date.now()+1800;}return v;});if(!result.committed)status.textContent='他のプレイヤーが先に設置しました。';}catch(e){status.textContent='送信失敗：'+e.message;}finally{pending=false;}}
+ const preview=holdPlacementPreview([move]);
+ let committed=false;
+ try{const result=await gameTransaction(v=>{if(!v||v.round!==round||v.pose?.collapsed||(trialMode&&collapsed))return;const count=v.count||0;if((count%3===2)!==piece.roof||!allowedPart(v,part))return;v.moves=v.moves||{};v.moves['p'+count]=move;v.count=count+1;if(piece.roof){const c=v.cards;c.discard=c.discard||[];const used=Object.entries(c.picks||{}).filter(([id])=>c.hands[id]);for(const [id,i] of used)c.discard.push(...c.hands[id].splice(i,1));for(const [id] of used)c.hands[id].push(drawCard(c));delete c.picks;delete c.build;delete c.winner;delete c.candidates;delete c.shuffleUntil;c.phase='settle';c.settleUntil=Date.now()+1800;}return v;});committed=result.committed;if(!committed)status.textContent='他のプレイヤーが先に設置しました。';}catch(e){status.textContent='送信失敗：'+e.message;}finally{finishPlacementPreview(preview,committed);}}
 function syncPose(now){
  if(trialMode||!joined||!connected||host!==me||!snapshot||poseInFlight||now-lastSync<poseInterval)return;
  lastSync=now;
@@ -1143,8 +1147,8 @@ function finish(event) {
     const pair = [...activeDrags()].filter(d => !d.piece.roof);
     const targets = pair.map(d => d.ghost ? targetAt(d) : null);
     const valid = released && pair.length === 2 && targets.every(t => t && !t.blocked) && !preciseOverlap(pair[0].piece.body,pair[1].piece.body);
-    clearDrags();
     if (valid) submitWallPair(pair.map(d => d.piece));
+    clearDrags();
     return;
   }
   pointerDrags.delete(event.pointerId);
@@ -1476,17 +1480,43 @@ function draw(now) {
     drawPiece(drag.piece, target.x, target.y, heldAngle(drag));
     ctx.globalAlpha = 1;
   }
-  if(!trialMode && snapshot?.cards?.phase==='build') {
-    const owner=snapshot.cards.order[snapshot.cards.turn];
-    const packet=remoteDrags[owner];
-    if(owner!==me && members[owner] && packet?.round===seenRound && packet.count===seenCount && packet.serial===snapshot.cards.serial){
-      for(const d of Object.values(packet.items||{})){
-        const part=parts[d.part]; if(!part || ![d.x,d.y,d.a].every(Number.isFinite))continue;
-        ctx.globalAlpha=d.invalid ? (part.roof ? .10 : blockedWallOpacity) : 1; drawPiece({...part,previewRotation:d.previewRotation,initialDepth:d.depth,foldSide:d.foldSide??1},d.x,d.y,d.a); ctx.globalAlpha=1;
-      }
+  const packet=visibleRemoteDrag();
+  if(packet){
+    for(const d of Object.values(packet.items||{})){
+      const part=parts[d.part]; if(!part || ![d.x,d.y,d.a].every(Number.isFinite))continue;
+      ctx.globalAlpha=d.invalid ? (part.roof ? .10 : blockedWallOpacity) : 1;
+      drawPiece({...part,previewRotation:d.previewRotation,initialDepth:d.depth,foldSide:d.foldSide??1},d.x,d.y,d.a);
+      ctx.globalAlpha=1;
     }
   }
   ctx.restore();
+}
+
+function visibleRemoteDrag(){
+  const c=snapshot?.cards;
+  if(trialMode||collapsed||c?.phase!=='build')return null;
+  const owner=c.order[c.turn];
+  if(owner===me||!members[owner])return null;
+  const packet=remoteDrags[owner];
+  return packet?.round===seenRound&&packet.count===seenCount&&packet.serial===c.serial?packet:null;
+}
+
+function holdPlacementPreview(moves){
+  if(trialMode)return null;
+  const items=moves.map(({part,x,y,a,rotation,depth,foldSide})=>({
+    part,x,y,a,previewRotation:rotation??null,depth:depth??null,foldSide:foldSide??0
+  }));
+  placementPreview={round:seenRound,count:seenCount,serial:snapshot.cards.serial,items};
+  syncDrags(performance.now(),true);
+  return placementPreview;
+}
+
+function finishPlacementPreview(preview,committed){
+  pending=false;
+  if(!committed&&preview&&placementPreview===preview){
+    placementPreview=null;
+    syncDrags(performance.now(),true);
+  }
 }
 
 function syncDrags(now,force=false){
@@ -1499,7 +1529,11 @@ function syncDrags(now,force=false){
   const invalidPair=walls.length===2&&preciseOverlap(walls[0].piece.body,walls[1].piece.body);
   const items={};
   drags.forEach((d,i)=>{const t=targets[i];if(!t)return;items[i]={part:parts.findIndex(p=>p.height===d.piece.height&&p.roof===d.piece.roof),x:t.x,y:t.y,a:heldAngle(d),previewRotation:d.piece.initialRotation??d.piece.previewRotation??null,depth:d.piece.initialDepth??null,foldSide:d.piece.roof?0:(targets.filter(Boolean).some(q=>q!==t&&q.x<t.x)?-1:1),invalid:!!(t.blocked||(!d.piece.roof&&invalidPair))};});
-  const packet=Object.keys(items).length?{round:seenRound,count:seenCount,serial:c.serial,items}:null;
+  let packet=Object.keys(items).length?{round:seenRound,count:seenCount,serial:c.serial,items}:null;
+  if(placementPreview?.round!==seenRound)placementPreview=null;
+  if(placementPreview&&packet&&!pending&&packet.count>placementPreview.count)placementPreview=null;
+  // Keep the final preview until each observer has applied the matching room update.
+  packet=placementPreview??packet;
   const key=JSON.stringify(packet);if(key===lastDragPayload)return;
   lastDragPayload=key;lastDragSync=now;
   set(dragRef,packet).catch(()=>{if(lastDragPayload===key)lastDragPayload='';});
