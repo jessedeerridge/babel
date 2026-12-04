@@ -488,9 +488,9 @@ function wallBoxes(wall){
 function floorClearance(position,rotation,height,walls,support){
  const {Vec3,Quaternion}=CANNON;
  const normal=rotation.vmult(new Vec3(0,1,0));
- if(normal.y<=.5)return 0;
+ if(!walls.length||normal.y<=.5)return null;
  const bottom=position.dot(normal)-height/2;
- let top=bottom;
+ let top=-Infinity;
  for(const wall of walls){
   const body=bodies3.get(wall)?.q, pose=wall.pose3;
   const orientation=body?.quaternion??new Quaternion(...(pose?.q??wall.initialRotation??[0,0,0,1]));
@@ -511,7 +511,7 @@ function create3(p){const C=CANNON,b=p.body,h=p.height,w=p.width;const q=new C.B
  if(p.roof)q.addShape(hex3(w,h));else if(p.statue)q.addShape(new C.Box(new C.Vec3(w/2,h/2,w/2)));else{
   for(const box of wallBoxes(p))q.addShape(new C.Box(box.halfExtents),box.offset,box.rotation);
  }
- const a=b.angle,off=p.roof||p.statue?0:(.5-wallCenter)*h;const idx=pieces.indexOf(p), prior=pieces.slice(0,idx), support=prior.filter(v=>v.roof).at(-1), walls=p.roof?supportingWalls(prior,support):[];const depth=placementDepth(support,walls);q.position.set(b.position.x-Math.sin(a)*off,-b.position.y-Math.cos(a)*off,depth);q.quaternion.setFromAxisAngle(new C.Vec3(0,0,1),-a);if(p.initialRotation){q.quaternion.set(...p.initialRotation);const up=q.quaternion.vmult(new C.Vec3(0,1,0));q.position.set(b.position.x-up.x*off,-b.position.y-up.y*off,depth-up.z*off);}if(p.pose3){q.position.set(...p.pose3.p);q.quaternion.set(...p.pose3.q);if(p.pose3.v)q.velocity.set(...p.pose3.v);if(p.pose3.av)q.angularVelocity.set(...p.pose3.av);}if(p.roof&&!p.pose3)q.position.y+=floorClearance(q.position,q.quaternion,h,walls,support);if(!p.roof&&!p.statue)q.position.vadd(q.quaternion.vmult(new C.Vec3(0,(.5-wallCenter)*h,0)),q.position);world3.addBody(q);bodies3.set(p,{q,h, support, firstFloorContact:p.roof&&!p.pose3?null:-Infinity, gentle:!p.roof&&!p.statue&&!p.pose3, landed:false});return q;}
+ const a=b.angle,off=p.roof||p.statue?0:(.5-wallCenter)*h;const idx=pieces.indexOf(p), prior=pieces.slice(0,idx), support=prior.filter(v=>v.roof).at(-1), walls=p.roof?supportingWalls(prior,support):[];const depth=placementDepth(support,walls);q.position.set(b.position.x-Math.sin(a)*off,-b.position.y-Math.cos(a)*off,depth);q.quaternion.setFromAxisAngle(new C.Vec3(0,0,1),-a);if(p.initialRotation){q.quaternion.set(...p.initialRotation);const up=q.quaternion.vmult(new C.Vec3(0,1,0));q.position.set(b.position.x-up.x*off,-b.position.y-up.y*off,depth-up.z*off);}if(p.pose3){q.position.set(...p.pose3.p);q.quaternion.set(...p.pose3.q);if(p.pose3.v)q.velocity.set(...p.pose3.v);if(p.pose3.av)q.angularVelocity.set(...p.pose3.av);}if(p.roof&&!p.pose3)q.position.y+=Math.max(0,floorClearance(q.position,q.quaternion,h,walls,support)??0);if(!p.roof&&!p.statue)q.position.vadd(q.quaternion.vmult(new C.Vec3(0,(.5-wallCenter)*h,0)),q.position);world3.addBody(q);bodies3.set(p,{q,h, support, firstFloorContact:p.roof&&!p.pose3?null:-Infinity, gentle:!p.roof&&!p.statue&&!p.pose3, landed:false});return q;}
 // Clip the folded card's actual bottom footprint against the supporting hexagon.
 function supportedCard3(p,q,base,support){
  const C=CANNON, inv=base?.quaternion.conjugate(), local=v=>base?inv.vmult(v.vsub(base.position)):v;
@@ -764,17 +764,24 @@ function targetAt(drag) {
   approachRotation(drag,x,y);
   Body.setPosition(body, { x, y });
   Body.setAngle(body, heldAngle(drag));
-  // Allow edge placement; only actual piece overlap blocks placement.
-  const blocked = edgeBlocked(drag.piece) || overlapsAny(body, Composite.allBodies(engine.world));
+  let blocked=edgeBlocked(drag.piece);
+  let obstacles=Composite.allBodies(engine.world);
   if (drag.piece.roof && !blocked) {
     const walls=supportingWalls(pieces,lastFloor);
     const center=new CANNON.Vec3(x,-y,placementDepth(lastFloor,walls));
     const rotation=new CANNON.Quaternion();
     rotation.setFromAxisAngle(new CANNON.Vec3(0,0,1),-body.angle);
-    y-=floorClearance(center,rotation,drag.piece.height,walls,lastFloor);
-    Body.setPosition(body,{x,y});
+    const clearance=floorClearance(center,rotation,drag.piece.height,walls,lastFloor);
+    const snapDistance=16;
+    if(clearance===null||clearance>snapDistance)blocked=true;
+    else if(clearance>=-snapDistance){
+      y-=clearance;
+      Body.setPosition(body,{x,y});
+      // The support plane already separates the floor from these walls in 3D.
+      obstacles=obstacles.filter(obstacle=>!walls.some(wall=>wall.body===obstacle));
+    }
   }
-  return { x, y, blocked };
+  return { x, y, blocked:blocked||overlapsAny(body,obstacles) };
 }
 
 function finish(event) {
