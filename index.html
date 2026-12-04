@@ -408,7 +408,7 @@ for (const side of ['left', 'right']) {
   grip.textContent = '🤏';
   grip.setAttribute('aria-hidden','true');
   grip.style.cssText = 'position:absolute;bottom:calc(100% + 2px);font-size:24px;line-height:1;pointer-events:none;' + side + ':10%;';
-  grip.style.transform = side === 'left' ? 'scale(-1, -1)' : 'scaleY(-1)';
+  if (side === 'left') grip.style.transform = 'scaleX(-1)';
   roofSwatch.append(grip);
 }
 function gripSide(event) {
