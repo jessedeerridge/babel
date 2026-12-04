@@ -178,6 +178,24 @@ const canStartWith=count=>count>=MIN_PLAYERS&&count<=MAX_PLAYERS;
 let dragRef=null, remoteDrags={}, lastDragSync=0, lastDragPayload="";
 let lastCardRender=""; let lastTurnPop=""; let members={}; let selectedPeople=new Set(); let choiceTurn="";
 const $=id=>document.getElementById(id);
+for(const id of ['player','room']){
+ const field=$(id);
+ const key='babel:lobby:'+id;
+ try{
+  field.value=localStorage.getItem(key)??'';
+ }catch{
+  // The lobby remains usable when browser storage is unavailable.
+ }
+ field.addEventListener('input',()=>{
+  try{
+   if(field.value)localStorage.setItem(key,field.value);
+   else localStorage.removeItem(key);
+  }catch{
+   // Saving is optional for joining a room.
+  }
+ });
+}
+
 $('join').onsubmit=async e=>{e.preventDefault();const name=$('player').value.trim(),code=$('room').value.trim().normalize('NFKC').toUpperCase();if(!name||!code)return;$('joinStatus').textContent='接続中…';$('join').querySelector('button').disabled=true;try{
  await loadFirebase();roomRef=ref(db,'babelRooms/'+encodeURIComponent(code).replace(/\./g,'%2E'));const base='babelRooms/'+roomRef.key;const roster=ref(db,base+'/members');const candidate=push(roster).key;
  const initial=await new Promise((resolve,reject)=>{onValue(ref(db,base+'/state'),v=>resolve(v.val()),reject,{onlyOnce:true});});
