@@ -398,17 +398,18 @@ const buttons = buttonParts.map(part => {
   return button;
 });
 const roofButton = buttons[buttons.length - 1];
-roofButton.style.position = 'relative';
 roofButton.style.justifyContent = 'center';
-roofButton.querySelector('.swatch').style.width = '265px';
-roofButton.querySelector('.swatch').style.height = '12px';
+const roofSwatch = roofButton.querySelector('.swatch');
+roofSwatch.style.position = 'relative';
+roofSwatch.style.width = '265px';
+roofSwatch.style.height = '12px';
 for (const side of ['left', 'right']) {
   const grip = document.createElement('span');
   grip.textContent = '🤏';
   grip.setAttribute('aria-hidden','true');
-  grip.style.cssText = 'position:absolute;bottom:16px;font-size:24px;line-height:1;pointer-events:none;' + side + ':10%;';
+  grip.style.cssText = 'position:absolute;bottom:calc(100% + 2px);font-size:24px;line-height:1;pointer-events:none;' + side + ':10%;';
   grip.style.transform = side === 'left' ? 'scale(-1, -1)' : 'scaleY(-1)';
-  roofButton.append(grip);
+  roofSwatch.append(grip);
 }
 function gripSide(event) {
   const r = roofButton.getBoundingClientRect();
@@ -1001,8 +1002,8 @@ function draw(now) {
   view = { width, height, scale, camera };
   for(const d of activeDrags()) if(!d.piece.roof && d.points.size){const p=d.points.values().next().value;d.x=p.x+d.offsetX;d.y=p.y+d.offsetY+d.piece.height*scale*(wallCenter-.5);}
 
-  roofButton.querySelector('.swatch').style.width = (parts[5].width * scale) + 'px';
-  roofButton.querySelector('.swatch').style.height = (parts[5].height * scale) + 'px';
+  roofSwatch.style.width = (parts[5].width * scale) + 'px';
+  roofSwatch.style.height = (parts[5].height * scale) + 'px';
   roofButton.style.maxWidth = 'none';
   roofButton.style.width = (parts[5].width * scale + 16) + 'px';
 
