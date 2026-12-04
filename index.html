@@ -964,6 +964,8 @@ const tiltDuration=2000;
 const introDuration=overheadHold+tiltDuration;
 let introRound=null, introElapsed=introDuration, introFrame=null;
 
+const blockedWallOpacity = .03;
+
 function draw(now) {
   $('cards').classList.toggle('dragging-statue', !!statuePreview);
   const width = board.clientWidth;
@@ -1080,7 +1082,7 @@ function draw(now) {
     const other = [...activeDrags()].find(d => d !== drag && !d.piece.roof);
     const otherTarget = other?.ghost ? targetAt(other) : null;
     const pairInvalid = !drag.piece.roof && (!otherTarget || otherTarget.blocked || preciseOverlap(drag.piece.body,other.piece.body));
-    ctx.globalAlpha = target.blocked || (otherTarget && preciseOverlap(drag.piece.body,other.piece.body)) ? .10 : 1;
+    ctx.globalAlpha = target.blocked || (otherTarget && preciseOverlap(drag.piece.body,other.piece.body)) ? (drag.piece.roof ? .10 : blockedWallOpacity) : 1;
     drag.piece.foldSide=otherTarget?(target.x<=otherTarget.x?1:-1):1;
     drawPiece(drag.piece, target.x, target.y, heldAngle(drag));
     ctx.globalAlpha = 1;
@@ -1091,7 +1093,7 @@ function draw(now) {
     if(owner!==me && members[owner] && packet?.round===seenRound && packet.count===seenCount && packet.serial===snapshot.cards.serial){
       for(const d of Object.values(packet.items||{})){
         const part=parts[d.part]; if(!part || ![d.x,d.y,d.a].every(Number.isFinite))continue;
-        ctx.globalAlpha=d.invalid?.10:1; drawPiece({...part,previewRotation:d.previewRotation,foldSide:d.foldSide??1},d.x,d.y,d.a); ctx.globalAlpha=1;
+        ctx.globalAlpha=d.invalid ? (part.roof ? .10 : blockedWallOpacity) : 1; drawPiece({...part,previewRotation:d.previewRotation,foldSide:d.foldSide??1},d.x,d.y,d.a); ctx.globalAlpha=1;
       }
     }
   }
