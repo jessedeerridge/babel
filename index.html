@@ -87,7 +87,11 @@ body{background:#f1ead9;color:var(--ink);font-family:system-ui,sans-serif;min-he
 main{max-width:820px;padding:18px 16px 30px} h1{font-family:Georgia,'Times New Roman',serif;font-weight:500;letter-spacing:-.035em;color:#343c32} header{padding:8px 0 14px;border-bottom:1px solid var(--line)}
 button{background:var(--paper);border:1px solid #cfc1aa;color:var(--ink);border-radius:10px;cursor:pointer;transition:background .15s,border-color .15s}button:hover:not(:disabled){background:#f1e2ce;border-color:var(--accent)}button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button:disabled{opacity:.5}
 #lobby{width:calc(100% - 32px);background:var(--paper);border:1px solid var(--line);border-radius:24px;box-shadow:0 20px 70px #66513718;text-align:center;padding:36px 28px!important;margin:clamp(24px,9vh,100px) auto!important}#lobby h1{font-size:clamp(36px,9vw,48px);line-height:1.1}.emblem{width:82px;margin:0 auto 18px;color:var(--accent)}.emblem svg{display:block;width:100%}.eyebrow{font-size:10px;font-weight:750;letter-spacing:.19em;color:var(--muted);margin-bottom:9px}.intro{color:var(--muted);font-size:14px;margin:12px 0 26px}#join{text-align:left}#join label{font-size:13px;font-weight:650}input{margin-top:7px;border:1px solid var(--line);border-radius:9px;background:#f8f2e7;color:var(--ink);font:inherit;font-size:16px}#join button{background:#43523e;color:#fffaf0;border:0;padding:14px;font-weight:650;margin-top:5px}#joinStatus{font-size:13px;color:var(--accent);overflow-wrap:anywhere}
-.room-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0;color:var(--muted);font-size:12px}.room-bar p{margin:4px 0;overflow-wrap:anywhere}.room-bar button{flex-shrink:0} .stage{border:1px solid #d5c7af;border-radius:16px;overflow:hidden;box-shadow:0 6px 20px #66513712}canvas{height:clamp(240px,48dvh,480px);border-radius:0}#score{background:#43523e;color:#fffaf0;border-radius:20px;font-weight:650;font-size:13px;padding:7px 13px}#cards{margin-top:12px;background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:15px}#turnInfo{margin:0 0 12px;font-size:14px;font-weight:650}#hand{justify-content:center;gap:12px!important}#hand button{width:68px;height:88px!important;background:#f5ead6;border:1px solid #cdbb9c;font-family:Georgia,serif;color:var(--accent);font-size:32px!important;box-shadow:0 3px 0 #d7c6aa}#choices{justify-content:center}#choices button{font-size:13px}#tray{gap:8px}.piece{background:#fffaf0;border:1px solid var(--line);border-radius:12px}#status{color:var(--muted);font-size:12px;text-align:center}#reset,#leave{font-size:12px}.ghost{opacity:.85}
+.room-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0;color:var(--muted);font-size:12px}.room-details{display:flex;align-items:flex-start;gap:8px;min-width:0;flex:1}
+#roomInfo{flex:none;max-width:45%;overflow-wrap:anywhere;font-weight:700;padding:3px 0}
+#roomInfo:empty,#members:empty{display:none}
+#members{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
+.member-tag{padding:3px 8px;border-radius:999px;background:#e8dfcc;color:#43523e;overflow-wrap:anywhere}.room-bar button{flex-shrink:0} .stage{border:1px solid #d5c7af;border-radius:16px;overflow:hidden;box-shadow:0 6px 20px #66513712}canvas{height:clamp(240px,48dvh,480px);border-radius:0}#score{background:#43523e;color:#fffaf0;border-radius:20px;font-weight:650;font-size:13px;padding:7px 13px}#cards{margin-top:12px;background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:15px}#turnInfo{margin:0 0 12px;font-size:14px;font-weight:650}#hand{justify-content:center;gap:12px!important}#hand button{width:68px;height:88px!important;background:#f5ead6;border:1px solid #cdbb9c;font-family:Georgia,serif;color:var(--accent);font-size:32px!important;box-shadow:0 3px 0 #d7c6aa}#choices{justify-content:center}#choices button{font-size:13px}#tray{gap:8px}.piece{background:#fffaf0;border:1px solid var(--line);border-radius:12px}#status{color:var(--muted);font-size:12px;text-align:center}#reset,#leave{font-size:12px}.ghost{opacity:.85}
 
 #played{margin:0 0 14px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#f8f2e7} .played-row{display:flex;justify-content:flex-start;gap:8px;flex-wrap:wrap;min-height:82px;align-items:flex-start}.played-label{font-size:11px;color:var(--muted);margin:5px 0}.played-item{display:flex;flex-direction:column;align-items:center;gap:4px;max-width:86px;font-size:10px}.played-face{width:44px;height:58px;border:1px solid #bca98a;border-radius:7px;display:grid;place-items:center;background:#f5ead6;color:var(--accent);font:bold 25px Georgia}.played-face.back{background:repeating-linear-gradient(45deg,#43523e,#43523e 5px,#53634d 5px,#53634d 9px);color:#fffaf0;border:3px double #b9d9c4}.played-item.dim{opacity:.3}.played-item.winner .played-face{outline:2px solid #a45338;outline-offset:2px}.shuffling .played-item{animation:mix 2.2s cubic-bezier(.45,0,.25,1) both;transform-origin:center;will-change:transform}@keyframes mix{0%,100%{transform:translate(0,0) rotate(0)}18%{transform:translate(var(--gather),-8px) rotate(calc(var(--i)*5deg - 8deg))}34%{transform:translate(calc(var(--gather) + var(--dx)),15px) rotate(12deg)}50%{transform:translate(calc(var(--gather) - var(--dx)),-18px) rotate(-12deg)}66%{transform:translate(calc(var(--gather) + var(--dx)),10px) rotate(9deg)}82%{transform:translate(var(--gather),0) rotate(0)}}
 #played{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:max-content;max-width:94%;margin:0;padding:14px 18px;background:#f8f2e7ed;box-shadow:0 6px 24px #66513730;pointer-events:none;z-index:3}#played[hidden]{display:none}.played-item .player-tag{max-width:85px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#43523e;color:#fffaf0;border-radius:5px;padding:2px 5px}.played-row{min-height:65px}.played-row:empty{min-height:0}.played-label{margin:3px 0 6px}
@@ -151,7 +155,7 @@ button{background:var(--paper);border:1px solid #cfc1aa;color:var(--ink);border-
     
   </header>
 
-  <nav id="trialTabs" hidden style="margin:12px 0;display:none;gap:8px"></nav><div class="room-bar"><div><p id="roomInfo"></p><p id="members"></p></div><button id="reset" type="button">やり直す</button><button id="leave">退室</button></div><div class="stage">
+  <nav id="trialTabs" hidden style="margin:12px 0;display:none;gap:8px"></nav><div class="room-bar"><div class="room-details"><span id="roomInfo"></span><div id="members"></div></div><button id="reset" type="button" hidden>やり直す</button><button id="leave">退室</button></div><div class="stage">
     <button id="breathDone" hidden style="position:absolute;right:8px;top:8px;z-index:25">終了</button><div id="actionCountdown" hidden></div><aside id="actionCards" hidden></aside><div id="roleResult" hidden><div id="roleNames"></div></div><div id="coinRain" aria-hidden="true"></div><canvas id="board" aria-label="建築エリア"></canvas>
     <span id="score">0 階</span><div id="played" hidden></div><div id="turnPop" role="status">あなたの番</div>
   </div>
@@ -180,11 +184,23 @@ $('join').onsubmit=async e=>{e.preventDefault();const name=$('player').value.tri
  const registration=await runTransaction(roster,v=>{v=v||{};if(!Object.values(v).some(m=>m.name===name)){if(initial?.cards||Object.keys(v).length>=MAX_PLAYERS)return;v[candidate]={name,joinedAt:Date.now()};}return v;});if(!registration.committed)throw new Error('満員、または建築開始済みです。');
  members=registration.snapshot.val()||{};me=Object.keys(members).find(id=>members[id].name===name);host=Object.keys(members).sort()[0];
  const state=ref(db,base+'/state');await runTransaction(state,v=>v||{round:1,count:0});dragRef=ref(db,base+'/drags/'+me);await remove(dragRef);await onDisconnect(dragRef).remove();
- onValue(ref(db,base+'/drags'),v=>{remoteDrags=v.val()||{};});joined=true;$('lobby').hidden=true;$('waiting').hidden=false;$('game').hidden=true;$('waitCode').textContent='部屋コード：'+code;$('roomInfo').textContent='部屋：'+code+' ／ '+name;refreshWaiting();
+ onValue(ref(db,base+'/drags'),v=>{remoteDrags=v.val()||{};});joined=true;$('lobby').hidden=true;$('waiting').hidden=false;$('game').hidden=true;$('waitCode').textContent='部屋コード：'+code;$('roomInfo').textContent=code;refreshRoomBar();refreshWaiting();
  onValue(ref(db,'.info/connected'),v=>{connected=v.val()===true;if(!connected){clearDrags();}else{onDisconnect(dragRef).remove().catch(()=>{});}});
- onValue(roster,v=>{members=v.val()||{};host=Object.keys(members).sort()[0];$('members').textContent='参加者：'+Object.values(members).map(x=>x.name).join('、');refreshWaiting();renderCards();});
+ onValue(roster,v=>{members=v.val()||{};host=Object.keys(members).sort()[0];refreshRoomBar();refreshWaiting();renderCards();});
  onValue(state,v=>{snapshot=v.val();refreshWaiting();if(snapshot?.cards){applyRoom(snapshot);renderCards();}});$('leave').onclick=async()=>{if(dragRef)await remove(dragRef);location.reload();};
  }catch(err){$('joinStatus').textContent='接続できません：'+err.message;$('join').querySelector('button').disabled=false;}};
+function canReset(){return joined&&(trialMode||!!me&&me===host);}
+function refreshRoomBar(){
+ const names=$('members');
+ names.replaceChildren(...Object.keys(members).sort().map(id=>{
+  const tag=document.createElement('span');
+  tag.className='member-tag';
+  tag.textContent=members[id].name;
+  return tag;
+ }));
+ $('reset').hidden=!canReset();
+ if(!canReset()&&$('resetConfirm').open)$('resetConfirm').close();
+}
 function refreshWaiting(){if(trialMode||!joined)return;const started=!!snapshot?.cards;$('waiting').hidden=started;$('game').hidden=!started;if(started)return;const ids=Object.keys(members).sort(),list=$('waitList');list.replaceChildren();$('waitCount').textContent=ids.length+' / '+MAX_PLAYERS;for(const id of ids){const row=document.createElement('div');row.style.cssText='background:#fff9ed;border-radius:12px;padding:14px;color:#43523e;font-weight:600';row.textContent=members[id].name+(id===me?'（自分）':'')+(id===host?' · ホスト':'');list.append(row);}const ready=canStartWith(ids.length);$('waitStart').hidden=me!==host;$('waitStart').disabled=!ready||!snapshot;$('waitHint').textContent=!ready?MIN_PLAYERS+'〜'+MAX_PLAYERS+'人で開始できます':me===host?'準備ができたら建築を開始してください':'ホストの開始を待っています';}
 $('waitStart').onclick=()=>{if(me===host&&!snapshot?.cards)startCards();};
 function stateRef(){return ref(db,'babelRooms/'+roomRef.key+'/state');}
@@ -212,7 +228,7 @@ function gameTransaction(fn,options){
  applyRoom(snapshot);renderCards();return Promise.resolve({committed:true});
 }
 function renderTabs(){$('trialTabs').hidden=true;$('trialTabs').style.display='none';$('trialTabs').replaceChildren();}
-$('trial').onclick=()=>{trialMode=true;joined=connected=true;members={p1:{name:'プレイヤー1'},p2:{name:'プレイヤー2'},p3:{name:'プレイヤー3'},p4:{name:'プレイヤー4'}};me=host='p1';snapshot={round:1,count:0};$('lobby').hidden=true;$('game').hidden=false;$('trialTabs').hidden=true;$('trialTabs').style.display='none';$('roomInfo').textContent='';$('members').textContent='';$('leave').onclick=()=>location.reload();applyRoom(snapshot);renderTabs();startCards();};
+$('trial').onclick=()=>{trialMode=true;joined=connected=true;members={p1:{name:'プレイヤー1'},p2:{name:'プレイヤー2'},p3:{name:'プレイヤー3'},p4:{name:'プレイヤー4'}};me=host='p1';snapshot={round:1,count:0};$('lobby').hidden=true;$('game').hidden=false;$('trialTabs').hidden=true;$('trialTabs').style.display='none';$('roomInfo').textContent='';$('members').textContent='';$('reset').hidden=false;$('leave').onclick=()=>location.reload();applyRoom(snapshot);renderTabs();startCards();};
 function cardTx(fn){return gameTransaction(v=>v&&fn(v)).catch(e=>{status.textContent=e.message;});}
 function startCards(){if(!trialMode&&me!==host)return;const order=Object.keys(members).sort();if(!canStartWith(order.length))return;const spies=shuffleDeck(order).slice(0,order.length===5?2:1);cardTx(v=>{if(v.cards||v.count)return;const c={order,deck:shuffleDeck(Array.from({length:40},(_,i)=>1+Math.floor(i/8))),discard:[],turn:trialMode?0:Math.floor(Math.random()*order.length),phase:'choose',serial:1};c.hands=Object.fromEntries(order.map(id=>[id,deal(c)]));c.roles=Object.fromEntries(order.map(id=>[id,spies.includes(id)?"工作員":"労働者"]));v.cards=c;return v;});}
 function allPicked(c){return c.order.every(id=>c.picks?.[id]!=null);}
@@ -1154,9 +1170,15 @@ function syncDrags(now,force=false){
   set(dragRef,packet).catch(()=>{if(lastDragPayload===key)lastDragPayload='';});
 }
 
-$('reset').addEventListener('click',()=>$('resetConfirm').showModal());
+$('reset').addEventListener('click',()=>{if(canReset())$('resetConfirm').showModal();});
 $('resetNo').addEventListener('click',()=>$('resetConfirm').close());
-$('resetYes').addEventListener('click', ()=>{$('resetConfirm').close();if(joined)gameTransaction(v=>({round:(v?.round||0)+1,count:0})).then(()=>{if(trialMode)startCards();}).catch(e=>status.textContent=e.message);else reset();});
+$('resetYes').addEventListener('click', ()=>{
+ $('resetConfirm').close();
+ if(!canReset())return;
+ gameTransaction(v=>canReset()?{round:(v?.round||0)+1,count:0}:undefined)
+  .then(result=>{if(result.committed&&trialMode)startCards();})
+  .catch(e=>status.textContent=e.message);
+});
 
 const step = 1000 / 120;
 let previous = performance.now();
