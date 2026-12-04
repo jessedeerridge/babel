@@ -3,6 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no">
+  <script>
+    // Cancel the browser gesture as soon as a second finger touches the page.
+    const gestureOptions = { capture: true, passive: false };
+    for (const type of ['touchstart', 'touchmove']) {
+      document.addEventListener(type, event => {
+        if (event.touches.length > 1 && event.cancelable) event.preventDefault();
+      }, gestureOptions);
+    }
+    for (const type of ['gesturestart', 'gesturechange']) {
+      document.addEventListener(type, event => event.preventDefault(), gestureOptions);
+    }
+  </script>
   <title>Tower of Babel</title>
   <style>
     * { box-sizing: border-box; }
@@ -148,10 +160,13 @@ button{background:var(--paper);border:1px solid #cfc1aa;color:var(--ink);border-
 #turnPop{position:absolute;top:50%;left:50%;z-index:20;background:#171717;color:white;padding:12px 26px;border-radius:10px;font-weight:700;pointer-events:none;opacity:0;white-space:nowrap;transform:translate(-50%,-50%)}#turnPop.show{animation:turnSlide 2s linear both}@keyframes turnSlide{0%{opacity:1;transform:translate(calc(-50% - 100vw),-50%);animation-timing-function:ease-out}25%,75%{opacity:1;transform:translate(-50%,-50%);animation-timing-function:ease-in}100%{opacity:1;transform:translate(calc(-50% + 100vw),-50%);visibility:hidden}}#hand.turn-pulse button:not(:disabled){animation:handPulse 1.35s ease-in-out infinite}@keyframes handPulse{0%,100%{transform:scale(1);box-shadow:0 2px 5px #66513718}50%{transform:scale(1.055);box-shadow:0 0 0 4px #dca39d38}}
 #turnInfo{display:none!important}#status{display:none!important}#status.important{display:block!important;min-height:0;margin:8px 0}#choices:empty{display:none!important}#hand:empty{display:none!important}
 /* Keep vertical scrolling available outside the drag surfaces on touchscreens. */
-@media (pointer: coarse) {
-  html, body, #played .selectable-card { touch-action: pan-y; }
-  #lobby input { font-size: 16px; }
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overscroll-behavior: none;
 }
+html, body, #played .selectable-card { touch-action: pan-y; }
+#lobby input { font-size: 16px; }
 </style><style>#reset{margin-left:auto;flex-shrink:0;font-size:13px;padding:8px 14px}#resetConfirm{background:#faf1dc;color:#493b2c;border:1px solid #ad9368;border-radius:12px;padding:24px;max-width:calc(100% - 32px);box-shadow:0 8px 30px #0003}#resetConfirm::backdrop{background:#0006}#resetQuestion{margin:0 0 20px;text-align:center;font-weight:700}.reset-actions{display:flex;gap:12px}.reset-actions button{flex:1;min-width:90px}#resetNo{background:transparent;color:#43523e;border:1px solid #43523e}</style><style>#actionCountdown{position:absolute;right:12px;top:8px;z-index:20;background:#43523e;color:#fffaf0;border-radius:16px;padding:5px 13px;font-weight:bold;font-variant-numeric:tabular-nums;pointer-events:none}#actionCountdown[hidden]{display:none}</style><style>#game{box-sizing:border-box;width:100%;max-width:none;height:100dvh;padding:6px 8px 8px;display:flex;flex-direction:column;gap:5px}#game .room-bar{flex:none;margin:0}#game .stage{flex:1 1 0;min-height:0;display:flex}#game #board{height:100%;min-height:0;width:100%;flex:1}#game #cards,#game #tray,#game #status{flex:none;margin:0}#game #cards{padding:8px}#game #tray:empty{display:none}#game #status.important{margin:0}</style><style>#join input::placeholder{color:#777;opacity:.55}</style></head>
 <body>
 <section id="lobby" style="max-width:420px;margin:12vh auto;padding:24px"><div class="emblem" aria-hidden="true"><svg viewBox="0 0 140 124" aria-hidden="true"><circle cx="70" cy="61" r="57" fill="#f7dfaa"/><path d="M24 30l4-8 4 8 8 4-8 4-4 8-4-8-8-4zM108 15l3-6 3 6 6 3-6 3-3 6-3-6-6-3z" fill="#fff9ed"/><rect x="27" y="91" width="86" height="13" rx="5" fill="#438b79"/><rect x="34" y="67" width="72" height="24" rx="4" fill="#e7a1a6"/><rect x="31" y="61" width="78" height="10" rx="4" fill="#a9dcca"/><rect x="44" y="40" width="52" height="21" rx="4" fill="#e7a1a6"/><rect x="41" y="35" width="58" height="9" rx="4" fill="#a9dcca"/><rect x="59" y="20" width="22" height="15" rx="3" fill="#e7a1a6"/><rect x="55" y="16" width="30" height="7" rx="3" fill="#438b79"/><g fill="#fff9ed"><rect x="47" y="75" width="10" height="10" rx="1"/><rect x="65" y="75" width="10" height="10" rx="1"/><rect x="83" y="75" width="10" height="10" rx="1"/><rect x="55" y="47" width="10" height="9" rx="1"/><rect x="75" y="47" width="10" height="9" rx="1"/></g></svg></div><h1>Tower of <span>Babel</span></h1><form id="join" style="display:grid;gap:14px;margin-top:24px"><label><input aria-label="プレイヤーネーム" placeholder="プレイヤーネーム" id="player" required maxlength="24" style="display:block;width:100%;padding:12px"></label><label><input aria-label="部屋コード" placeholder="部屋コード" id="room" required maxlength="32" style="display:block;width:100%;padding:12px"></label><button>建設する</button></form><button id="trial" type="button" style="width:100%;margin-top:12px;background:transparent;color:#43523e;border:1px solid #43523e">1人でおためし</button><p id="joinStatus"></p></section><section id="waiting" hidden style="max-width:420px;margin:12vh auto;padding:24px"><h1>Tower of <span>Babel</span></h1><p id="waitCode" style="text-align:center"></p><h2 style="font-size:18px">参加者 <span id="waitCount"></span></h2><div id="waitList" style="display:grid;gap:10px;margin:16px 0"></div><button id="waitStart" style="width:100%" disabled>建築する</button><p id="waitHint" style="text-align:center;font-size:13px"></p></section><main id="game" hidden>
@@ -173,10 +188,6 @@ button{background:var(--paper);border:1px solid #cfc1aa;color:var(--ink);border-
 <script src="https://cdn.jsdelivr.net/npm/matter-js@0.20.0/build/matter.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/cannon@0.6.2/build/cannon.min.js"></script>
 <script>
-// Safari can dispatch these even when the viewport scale is fixed.
-for (const type of ['gesturestart', 'gesturechange']) {
-  document.addEventListener(type, event => event.preventDefault(), { passive: false });
-}
 let db,ref,onValue,set,push,onDisconnect,runTransaction,serverTimestamp,remove;
 async function loadFirebase(){if(db)return;const {initializeApp}=await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js');const sdk=await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js');({ref,onValue,set,push,onDisconnect,runTransaction,serverTimestamp,remove}=sdk);const app=initializeApp({apiKey:"AIzaSyALgmax4WiOkFrdxaNC1Bfp6MdsEFoIfUU",authDomain:"studio-m7owg.firebaseapp.com",databaseURL:"https://studio-m7owg-default-rtdb.firebaseio.com",projectId:"studio-m7owg",storageBucket:"studio-m7owg.firebasestorage.app",messagingSenderId:"263329516095",appId:"1:263329516095:web:3d90a3993135dce1d8068a"});
 db=sdk.getDatabase(app);}
@@ -297,7 +308,10 @@ async function submitWallPair(pair){
 }
 async function submitPiece(piece){if(!connected||pending||!snapshot||retryWall)return;pending=true;const part=parts.findIndex(p=>p.height===piece.height&&p.roof===piece.roof), b=piece.body, round=seenRound;
  const move={part,x:b.position.x,y:b.position.y,a:b.angle,by:me};
- if(piece.roof)move.depth=placementDepth(lastFloor,supportingWalls(pieces,lastFloor));
+ if(piece.roof){
+  move.depth=piece.initialDepth;
+  move.rotation=piece.initialRotation;
+ }
  try{const result=await gameTransaction(v=>{if(!v||v.round!==round||v.pose?.collapsed||(trialMode&&collapsed))return;const count=v.count||0;if((count%3===2)!==piece.roof||!allowedPart(v,part))return;v.moves=v.moves||{};v.moves['p'+count]=move;v.count=count+1;if(piece.roof){const c=v.cards;c.discard=c.discard||[];const used=Object.entries(c.picks||{}).filter(([id])=>c.hands[id]);for(const [id,i] of used)c.discard.push(...c.hands[id].splice(i,1));for(const [id] of used)c.hands[id].push(drawCard(c));delete c.picks;delete c.build;delete c.winner;delete c.candidates;delete c.shuffleUntil;c.phase='settle';c.settleUntil=Date.now()+1800;}return v;});if(!result.committed)status.textContent='他のプレイヤーが先に設置しました。';}catch(e){status.textContent='送信失敗：'+e.message;}finally{pending=false;}}
 function syncPose(now){if(trialMode||!joined||!connected||host!==me||!snapshot||now-lastSync<100)return;lastSync=now;const pose={count:seenCount,collapsed,items:pieces.map(({body:b})=>({x:b.position.x,y:b.position.y,a:b.angle,vx:b.velocity.x,vy:b.velocity.y,av:b.angularVelocity,pose3:pieces.find(p=>p.body===b)?.pose3||null}))};const round=seenRound;gameTransaction(v=>{if(!v||v.round!==round||v.count!==pose.count)return;v.pose=pose;return v;},{applyLocally:false}).catch(()=>{});}
 
@@ -531,11 +545,12 @@ function wallBoxes(wall){
  });
 }
 // Use the same wall geometry for preview, release and authoritative placement.
-function floorClearance(position,rotation,height,walls,support){
+function floorClearance(position,rotation,height,walls,support,width){
  const {Vec3,Quaternion}=CANNON;
  const normal=rotation.vmult(new Vec3(0,1,0));
  if(!walls.length||normal.y<=.5)return null;
  const bottom=position.dot(normal)-height/2;
+ const inverse=rotation.conjugate();
  let top=-Infinity;
  for(const wall of walls){
   const body=bodies3.get(wall)?.q, pose=wall.pose3;
@@ -546,18 +561,24 @@ function floorClearance(position,rotation,height,walls,support){
    : new Vec3(wall.body.position.x,-wall.body.position.y,placementDepth(support)));
   for(const box of wallBoxes(wall)){
    const center=origin.vadd(orientation.vmult(box.offset));
-   const axis=orientation.mult(box.rotation).conjugate().vmult(normal);
+   const boxRotation=orientation.mult(box.rotation);
+   const axis=boxRotation.conjugate().vmult(normal);
    const h=box.halfExtents;
+   if(width){
+    const peak=center.vadd(boxRotation.vmult(new Vec3(Math.sign(axis.x)*h.x,Math.sign(axis.y)*h.y,Math.sign(axis.z)*h.z)));
+    const local=inverse.vmult(peak.vsub(position)), depth=width*.72;
+    if(Math.abs(local.z)>depth/2||Math.abs(local.x)>width/2-Math.abs(local.z)*width/(2*depth))continue;
+   }
    top=Math.max(top,center.dot(normal)+Math.abs(axis.x)*h.x+Math.abs(axis.y)*h.y+Math.abs(axis.z)*h.z);
   }
  }
- return (top-bottom)/normal.y;
+ return Number.isFinite(top)?(top-bottom)/normal.y:null;
 }
 function create3(p){const C=CANNON,b=p.body,h=p.height,w=p.width;const q=new C.Body({mass:pieceMass3(p),linearDamping:.04,angularDamping:.06});
  if(p.roof)q.addShape(hex3(w,h));else if(p.statue)q.addShape(new C.Box(new C.Vec3(w/2,h/2,w/2)));else{
   for(const box of wallBoxes(p))q.addShape(new C.Box(box.halfExtents),box.offset,box.rotation);
  }
- const a=b.angle,off=p.roof||p.statue?0:(.5-wallCenter)*h;const idx=pieces.indexOf(p), prior=pieces.slice(0,idx), support=prior.filter(v=>v.roof).at(-1), walls=p.roof?supportingWalls(prior,support):[];const depth=p.initialDepth??placementDepth(support,walls);q.position.set(b.position.x-Math.sin(a)*off,-b.position.y-Math.cos(a)*off,depth);q.quaternion.setFromAxisAngle(new C.Vec3(0,0,1),-a);if(p.initialRotation){q.quaternion.set(...p.initialRotation);const up=q.quaternion.vmult(new C.Vec3(0,1,0));q.position.set(b.position.x-up.x*off,-b.position.y-up.y*off,depth-up.z*off);}if(p.pose3){q.position.set(...p.pose3.p);q.quaternion.set(...p.pose3.q);if(p.pose3.v)q.velocity.set(...p.pose3.v);if(p.pose3.av)q.angularVelocity.set(...p.pose3.av);}if(p.roof&&!p.pose3)q.position.y+=Math.max(0,floorClearance(q.position,q.quaternion,h,walls,support)??0);if(!p.roof&&!p.statue)q.position.vadd(q.quaternion.vmult(new C.Vec3(0,(.5-wallCenter)*h,0)),q.position);world3.addBody(q);bodies3.set(p,{q,h, support, approachingFloorSupport:p.roof&&!p.pose3, gentle:!p.roof&&!p.statue&&!p.pose3, landed:false});return q;}
+ const a=b.angle,off=p.roof||p.statue?0:(.5-wallCenter)*h;const idx=pieces.indexOf(p), prior=pieces.slice(0,idx), support=prior.filter(v=>v.roof).at(-1), walls=p.roof?supportingWalls(prior,support):[];const depth=p.initialDepth??placementDepth(support,walls);q.position.set(b.position.x-Math.sin(a)*off,-b.position.y-Math.cos(a)*off,depth);q.quaternion.setFromAxisAngle(new C.Vec3(0,0,1),-a);if(p.initialRotation){q.quaternion.set(...p.initialRotation);const up=q.quaternion.vmult(new C.Vec3(0,1,0));q.position.set(b.position.x-up.x*off,-b.position.y-up.y*off,depth-up.z*off);}if(p.pose3){q.position.set(...p.pose3.p);q.quaternion.set(...p.pose3.q);if(p.pose3.v)q.velocity.set(...p.pose3.v);if(p.pose3.av)q.angularVelocity.set(...p.pose3.av);}if(p.roof&&!p.pose3)q.position.y+=Math.min(16,Math.max(0,floorClearance(q.position,q.quaternion,h,walls,support,w)??0));if(!p.roof&&!p.statue)q.position.vadd(q.quaternion.vmult(new C.Vec3(0,(.5-wallCenter)*h,0)),q.position);world3.addBody(q);bodies3.set(p,{q,h, support, gentle:!p.roof&&!p.statue&&!p.pose3, landed:false});return q;}
 // Clip the folded card's actual bottom footprint against the supporting hexagon.
 function supportedCard3(p,q,base,support){
  const C=CANNON, inv=base?.quaternion.conjugate(), local=v=>base?inv.vmult(v.vsub(base.position)):v;
@@ -573,7 +594,13 @@ function supportedCard3(p,q,base,support){
 }
 function physics3(ms){if(!pieces.length&&!world3)return;if(!world3)init3();for(const [p,r] of bodies3)if(!pieces.includes(p)||r.h!==p.height){world3.removeBody(r.q);bodies3.delete(p);}for(const p of pieces)if(!bodies3.has(p))create3(p);
  // Unloaded gentle walls rest on their support as a stable folded card.
- for(const [p,r] of bodies3){if(!r.gentle)continue;const q=r.q,C=CANNON,idx=pieces.indexOf(p),loaded=pieces.slice(idx+1).some(v=>{if(!v.roof&&!v.statue)return false;const b=bodies3.get(v)?.q;if(!b)return true;const top=q.position.y+wallCenter*p.height;return b.position.y-v.height/2<=top+Math.max(4,Math.max(0,-b.velocity.y)*ms/1000+2);}),base=bodies3.get(r.support)?.q;
+ for(const [p,r] of bodies3){if(!r.gentle)continue;const q=r.q,C=CANNON,idx=pieces.indexOf(p),loaded=pieces.slice(idx+1).some(v=>{if(!v.roof&&!v.statue)return false;const b=bodies3.get(v)?.q;if(!b)return true;const margin=Math.max(4,Math.max(0,-b.velocity.y)*ms/1000+2);
+ if(v.roof){
+  const foundation=bodies3.get(v)?.support;
+  if(foundation&&pieces.indexOf(foundation)>idx)return false;
+  return (floorClearance(b.position,b.quaternion,v.height,[p],foundation)??-Infinity)>=-margin;
+ }
+ return b.position.y-v.height/2<=q.position.y+wallCenter*p.height+margin;}),base=bodies3.get(r.support)?.q;
  const n=base?base.quaternion.vmult(new C.Vec3(0,1,0)):new C.Vec3(0,1,0);
  const surface=base?base.position.vadd(n.scale(r.support.height/2)):new C.Vec3(0,0,0);
  const up=q.quaternion.vmult(new C.Vec3(0,1,0));const gap=q.position.vsub(up.scale((1-wallCenter)*p.height)).vsub(surface).dot(n);
@@ -585,19 +612,28 @@ function physics3(ms){if(!pieces.length&&!world3)return;if(!world3)init3();for(c
  }
  // A stationary held pointer must not keep injecting the last upward velocity.
  if(debrisDrag){const d=debrisDrag,q=d.q;q.position.set(d.target.x,d.target.y,d.z);q.previousPosition.copy(q.position);q.interpolatedPosition.copy(q.position);q.velocity.set(0,0,0);q.angularVelocity.set(0,0,0);q.aabbNeedsUpdate=true;q.wakeUp();}
- // Limit the final falling step so a thin floor cannot tunnel into its supports.
  const dt=ms/1000;
+ const floorSupports=new Map();
  if(!collapsed)for(const [p,r] of bodies3){
-  if(!r.approachingFloorSupport||r.q.velocity.y>=0)continue;
-  const q=r.q;
+  if(!p.roof||debrisDrag?.q===r.q)continue;
   const walls=supportingWalls(pieces.slice(0,pieces.indexOf(p)),r.support);
-  const clearance=floorClearance(q.position,q.quaternion,p.height,walls,r.support);
-  if(clearance===null||clearance>0)continue;
-  const minVelocity=(clearance-.1)/dt-world3.gravity.y*dt;
-  q.velocity.y=Math.max(q.velocity.y,minVelocity);
+  const candidates=walls.filter(wall=>{
+   const clearance=floorClearance(r.q.position,r.q.quaternion,p.height,[wall],r.support,p.width);
+   return clearance!==null&&clearance<=.75;
+  });
+  if(candidates.length)floorSupports.set(p,candidates);
  }
- // Loaded walls must transmit forces, but resting contact should dissipate small rocking and yaw.
+
  world3.step(dt);
+ for(const [p,walls] of floorSupports){
+  const {q,support}=bodies3.get(p);
+  const overlap=floorClearance(q.position,q.quaternion,p.height,walls,support,p.width);
+  // Preserve the solver's small contact overlap, but stop a wall top crossing the slab.
+  if(overlap===null||overlap<=.5)continue;
+  q.position.y+=overlap-.5;
+  q.velocity.y=Math.max(0,q.velocity.y);
+  q.aabbNeedsUpdate=true;
+ }
  if(!collapsed){
   const contacts=world3.contacts||[], resting=new Set();
   for(const c of contacts){
@@ -613,7 +649,6 @@ function physics3(ms){if(!pieces.length&&!world3)return;if(!world3)init3();for(c
      (c.bi===q&&c.ni.y<-.5)||(c.bj===q&&c.ni.y>.5)
     );
     if(supports.length){
-     r.approachingFloorSupport=false;
      const supportContact=supports[0];
      const other=supportContact.bi===q?supportContact.bj:supportContact.bi;
      const point=supportContact.bi===q?supportContact.rj:supportContact.ri;
@@ -837,6 +872,8 @@ function targetAt(drag) {
     const center=new CANNON.Vec3(x,-y,placementDepth(lastFloor,walls));
     const rotation=new CANNON.Quaternion();
     rotation.setFromAxisAngle(new CANNON.Vec3(0,0,1),-body.angle);
+    drag.piece.initialDepth=center.z;
+    drag.piece.initialRotation=[rotation.x,rotation.y,rotation.z,rotation.w];
     const clearance=floorClearance(center,rotation,drag.piece.height,walls,lastFloor);
     const maxRecoverableOverlap=16;
     if(clearance===null||clearance>maxRecoverableOverlap)blocked=true;
@@ -1033,7 +1070,7 @@ function stoneOutline(part){
 }
 function stoneClip(part){return 'polygon('+stoneOutline(part).map(([x,y])=>`${x}% ${y}%`).join(',')+')';}
 function drawPiece(piece, x, y, angle) {
-  if(!piece.statue&&window.CANNON){if(piece.pose3){draw3(piece,x,y);return;}const q=new CANNON.Quaternion();q.setFromAxisAngle(new CANNON.Vec3(0,0,1),-angle);if(!piece.roof&&piece.previewRotation)q.set(...piece.previewRotation);const index=pieces.indexOf(piece);
+  if(!piece.statue&&window.CANNON){if(piece.pose3){draw3(piece,x,y);return;}const q=new CANNON.Quaternion();q.setFromAxisAngle(new CANNON.Vec3(0,0,1),-angle);if(piece.initialRotation||piece.previewRotation)q.set(...(piece.initialRotation??piece.previewRotation));const index=pieces.indexOf(piece);
  const prior=index<0?pieces:pieces.slice(0,index);
  const support=index<0?lastFloor:prior.filter(p=>p.roof).at(-1);
  const depth=piece.initialDepth??placementDepth(support,piece.roof?supportingWalls(prior,support):[]);
@@ -1200,7 +1237,7 @@ function draw(now) {
     if(owner!==me && members[owner] && packet?.round===seenRound && packet.count===seenCount && packet.serial===snapshot.cards.serial){
       for(const d of Object.values(packet.items||{})){
         const part=parts[d.part]; if(!part || ![d.x,d.y,d.a].every(Number.isFinite))continue;
-        ctx.globalAlpha=d.invalid ? (part.roof ? .10 : blockedWallOpacity) : 1; drawPiece({...part,previewRotation:d.previewRotation,foldSide:d.foldSide??1},d.x,d.y,d.a); ctx.globalAlpha=1;
+        ctx.globalAlpha=d.invalid ? (part.roof ? .10 : blockedWallOpacity) : 1; drawPiece({...part,previewRotation:d.previewRotation,initialDepth:d.depth,foldSide:d.foldSide??1},d.x,d.y,d.a); ctx.globalAlpha=1;
       }
     }
   }
@@ -1216,7 +1253,7 @@ function syncDrags(now,force=false){
   const walls=drags.filter(d=>!d.piece.roof);
   const invalidPair=walls.length===2&&preciseOverlap(walls[0].piece.body,walls[1].piece.body);
   const items={};
-  drags.forEach((d,i)=>{const t=targets[i];if(!t)return;items[i]={part:parts.findIndex(p=>p.height===d.piece.height&&p.roof===d.piece.roof),x:t.x,y:t.y,a:heldAngle(d),previewRotation:d.piece.previewRotation||null,foldSide:d.piece.roof?0:(targets.filter(Boolean).some(q=>q!==t&&q.x<t.x)?-1:1),invalid:!!(t.blocked||(!d.piece.roof&&invalidPair))};});
+  drags.forEach((d,i)=>{const t=targets[i];if(!t)return;items[i]={part:parts.findIndex(p=>p.height===d.piece.height&&p.roof===d.piece.roof),x:t.x,y:t.y,a:heldAngle(d),previewRotation:d.piece.initialRotation??d.piece.previewRotation??null,depth:d.piece.initialDepth??null,foldSide:d.piece.roof?0:(targets.filter(Boolean).some(q=>q!==t&&q.x<t.x)?-1:1),invalid:!!(t.blocked||(!d.piece.roof&&invalidPair))};});
   const packet=Object.keys(items).length?{round:seenRound,count:seenCount,serial:c.serial,items}:null;
   const key=JSON.stringify(packet);if(key===lastDragPayload)return;
   lastDragPayload=key;lastDragSync=now;
