@@ -243,7 +243,7 @@ function makeWallBody(x,y,part,options){
   return b;
 }
 function makePiece(part,x,y,a){const options={...contact,...(part.roof ? roughFloor : {}),frictionAir:.002,density:part.roof ? .00008 : .00035,sleepThreshold:45};const body=part.roof?Bodies.rectangle(x,y,part.width,part.height,options):makeWallBody(x,y,part,options);Body.setAngle(body,a);return {...part,body};}
-function applyRoom(v){if(!v)return;const restoring=seenRound!==v.round;if(restoring){reset();seenRound=v.round;seenCount=0;}const moves=v.moves||{};while(seenCount<v.count){const m=moves['p'+seenCount];if(!m)break;const piece=makePiece(parts[m.part],m.x,m.y,m.a);Composite.add(engine.world,piece.body);piece.foldSide=m.foldSide??(piece.roof?0:(seenCount%3===0?1:-1));piece.initialRotation=m.rotation||null;piece.onlineFloorPlacement=piece.roof&&!trialMode&&!restoring;piece.moveIndex=seenCount;pieces.push(piece);if(piece.roof){lastFloor=piece;wallCount=0;floors++;piece.flag=floors===8;}else wallCount++;seenCount++;}if(!trialMode&&(me!==host||restoring)&&v.pose&&v.pose.count===seenCount){v.pose.items?.forEach((p,i)=>{if(!pieces[i])return;const b=pieces[i].body;pieces[i].pose3=p.pose3||null;Body.setPosition(b,{x:p.x,y:p.y});Body.setAngle(b,p.a);Body.setVelocity(b,{x:p.vx,y:p.vy});Body.setAngularVelocity(b,p.av);});collapsed=!!v.pose.collapsed;}updateStatus(collapsed?'建物が崩れました。':'みんなで塔を積み上げましょう。');}
+function applyRoom(v){if(!v)return;const restoring=seenRound!==v.round;if(restoring){reset();seenRound=v.round;seenCount=0;}const moves=v.moves||{};while(seenCount<v.count){const m=moves['p'+seenCount];if(!m)break;const piece=makePiece(parts[m.part],m.x,m.y,m.a);Composite.add(engine.world,piece.body);piece.foldSide=m.foldSide??(piece.roof?0:(seenCount%3===0?1:-1));piece.initialRotation=m.rotation||null;piece.moveIndex=seenCount;pieces.push(piece);if(piece.roof){lastFloor=piece;wallCount=0;floors++;piece.flag=floors===8;}else wallCount++;seenCount++;}if(!trialMode&&(me!==host||restoring)&&v.pose&&v.pose.count===seenCount){v.pose.items?.forEach((p,i)=>{if(!pieces[i])return;const b=pieces[i].body;pieces[i].pose3=p.pose3||null;Body.setPosition(b,{x:p.x,y:p.y});Body.setAngle(b,p.a);Body.setVelocity(b,{x:p.vx,y:p.vy});Body.setAngularVelocity(b,p.av);});collapsed=!!v.pose.collapsed;}updateStatus(collapsed?'建物が崩れました。':'みんなで塔を積み上げましょう。');}
 async function submitWallPair(pair){
  if(!connected||pending||!snapshot)return;
  pending=true;const round=seenRound;
@@ -399,6 +399,7 @@ const buttons = buttonParts.map(part => {
 });
 const roofButton = buttons[buttons.length - 1];
 roofButton.style.position = 'relative';
+roofButton.style.justifyContent = 'center';
 roofButton.querySelector('.swatch').style.width = '265px';
 roofButton.querySelector('.swatch').style.height = '12px';
 for (const side of ['left', 'right']) {
@@ -468,7 +469,7 @@ function placementDepth(support,walls=[]){
  const depth=p=>bodies3.get(p)?.q.position.z??p?.pose3?.p[2]??0;
  return walls.length?walls.reduce((sum,p)=>sum+depth(p),0)/walls.length:depth(support);
 }
-// Spawn a newly committed online slab above the host's current 3D wall shapes.
+// Start new floors outside the supporting wall shapes in either mode.
 function clearFloorPenetration(floor,walls,height){
  const normal=floor.quaternion.vmult(new CANNON.Vec3(0,1,0));
  if(normal.y<=.5)return;
@@ -487,7 +488,7 @@ function clearFloorPenetration(floor,walls,height){
 }
 function create3(p){const C=CANNON,b=p.body,h=p.height,w=p.width, side=p.foldSide??1;const q=new C.Body({mass:pieceMass3(p),linearDamping:.04,angularDamping:.06});
  if(p.roof)q.addShape(hex3(w,h));else if(p.statue)q.addShape(new C.Box(new C.Vec3(w/2,h/2,w/2)));else{for(const sign of [-1,1]){const dx=side*w*.92,dz=sign*62.5,len=Math.hypot(dx,dz),rot=new C.Quaternion();rot.setFromAxisAngle(new C.Vec3(0,1,0),Math.atan2(dx,dz));q.addShape(new C.Box(new C.Vec3(1.21,h/2,len/2)),new C.Vec3(-side*w*.04,(wallCenter-.5)*h,dz/2),rot);}}
- const a=b.angle,off=p.roof||p.statue?0:(.5-wallCenter)*h;const idx=pieces.indexOf(p), prior=pieces.slice(0,idx), support=prior.filter(v=>v.roof).at(-1), walls=p.roof?supportingWalls(prior,support):[];const depth=placementDepth(support,walls);q.position.set(b.position.x-Math.sin(a)*off,-b.position.y-Math.cos(a)*off,depth);q.quaternion.setFromAxisAngle(new C.Vec3(0,0,1),-a);if(p.initialRotation){q.quaternion.set(...p.initialRotation);const up=q.quaternion.vmult(new C.Vec3(0,1,0));q.position.set(b.position.x-up.x*off,-b.position.y-up.y*off,depth-up.z*off);}if(p.pose3){q.position.set(...p.pose3.p);q.quaternion.set(...p.pose3.q);if(p.pose3.v)q.velocity.set(...p.pose3.v);if(p.pose3.av)q.angularVelocity.set(...p.pose3.av);}if(p.onlineFloorPlacement&&!p.pose3)clearFloorPenetration(q,walls,h);if(!p.roof&&!p.statue)q.position.vadd(q.quaternion.vmult(new C.Vec3(0,(.5-wallCenter)*h,0)),q.position);world3.addBody(q);bodies3.set(p,{q,h, support, gentle:!p.roof&&!p.statue&&!p.pose3, landed:false});return q;}
+ const a=b.angle,off=p.roof||p.statue?0:(.5-wallCenter)*h;const idx=pieces.indexOf(p), prior=pieces.slice(0,idx), support=prior.filter(v=>v.roof).at(-1), walls=p.roof?supportingWalls(prior,support):[];const depth=placementDepth(support,walls);q.position.set(b.position.x-Math.sin(a)*off,-b.position.y-Math.cos(a)*off,depth);q.quaternion.setFromAxisAngle(new C.Vec3(0,0,1),-a);if(p.initialRotation){q.quaternion.set(...p.initialRotation);const up=q.quaternion.vmult(new C.Vec3(0,1,0));q.position.set(b.position.x-up.x*off,-b.position.y-up.y*off,depth-up.z*off);}if(p.pose3){q.position.set(...p.pose3.p);q.quaternion.set(...p.pose3.q);if(p.pose3.v)q.velocity.set(...p.pose3.v);if(p.pose3.av)q.angularVelocity.set(...p.pose3.av);}if(p.roof&&!p.pose3)clearFloorPenetration(q,walls,h);if(!p.roof&&!p.statue)q.position.vadd(q.quaternion.vmult(new C.Vec3(0,(.5-wallCenter)*h,0)),q.position);world3.addBody(q);bodies3.set(p,{q,h, support, firstFloorContact:p.roof&&!p.pose3?null:-Infinity, gentle:!p.roof&&!p.statue&&!p.pose3, landed:false});return q;}
 // Clip the folded card's actual bottom footprint against the supporting hexagon.
 function supportedCard3(p,q,base,support){
  const C=CANNON, inv=base?.quaternion.conjugate(), local=v=>base?inv.vmult(v.vsub(base.position)):v;
@@ -527,7 +528,20 @@ function physics3(ms){if(!pieces.length&&!world3)return;if(!world3)init3();for(c
   }
   for(const [p,r] of bodies3){
    const q=r.q,C=CANNON;
-   if(p.roof||p.statue||q.type!==C.Body.DYNAMIC)continue;
+   if(p.roof){
+    // Zero restitution still allows a separating impulse as the solver resolves contact.
+    // Suppress the initial upward kick while leaving rotation and falling intact.
+    if(r.firstFloorContact===null&&contacts.some(c=>(c.bi===q&&c.ni.y<-.65)||(c.bj===q&&c.ni.y>.65))){
+     r.firstFloorContact=world3.time;
+    }
+    if(r.firstFloorContact!==null&&world3.time-r.firstFloorContact<.45&&q.velocity.y>0){
+     q.position.y-=q.velocity.y*ms/1000;
+     q.velocity.y=0;
+     q.aabbNeedsUpdate=true;
+    }
+    continue;
+   }
+   if(p.statue||q.type!==C.Body.DYNAMIC)continue;
    const base=bodies3.get(r.support)?.q, supportBody=base||world3.bodies[0];
    if(!supportBody||!resting.has(q.id+':'+supportBody.id))continue;
    const n=base?base.quaternion.vmult(new C.Vec3(0,1,0)):new C.Vec3(0,1,0);
