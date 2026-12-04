@@ -126,7 +126,8 @@ button{background:var(--paper);border:1px solid #cfc1aa;color:var(--ink);border-
 .played-item.winner .played-face{outline:none;border-color:#a45338;}
 </style>
 <style>
-#cards.building-self{display:none}
+#cards.building-self,
+#cards.dragging-statue{display:none}
  .shuffling .played-item{animation:tableShuffle 2.4s both;will-change:transform;transform-origin:center;z-index:calc(var(--i) + 1);}
 @keyframes tableShuffle{
 0%{transform:translate(0,0);animation-timing-function:cubic-bezier(.3,.1,.25,1)}
@@ -950,6 +951,7 @@ const introDuration=overheadHold+tiltDuration;
 let introRound=null, introElapsed=introDuration, introFrame=null;
 
 function draw(now) {
+  $('cards').classList.toggle('dragging-statue', !!statuePreview);
   const width = board.clientWidth;
   const height = board.clientHeight;
   if (!width || !height) return;
