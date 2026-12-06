@@ -138,6 +138,8 @@ button{background:var(--paper);border:1px solid #cfc1aa;color:var(--ink);border-
 #hand button::before,.played-face:not(.back)::before,#hand button::after,.played-face:not(.back)::after{content:'✦';position:absolute;left:50%;transform:translateX(-50%);font:9px Georgia,serif;color:#ad9368;pointer-events:none;border:0;inset:auto;left:50%;}
 #hand button::before,.played-face:not(.back)::before{top:5px;}
 #hand button::after,.played-face:not(.back)::after{bottom:5px;}
+#hand button.submitted-card,#hand button.submitted-card:hover{background:#205e50;color:#fffaf0;border-color:#18473c;box-shadow:0 0 0 2px #18473c;opacity:1}
+#hand button.submitted-card::before,#hand button.submitted-card::after{color:#fffaf0}
 .played-face.back{border:1px solid #65715d;border-radius:8px;background:#43523e;}
 .played-item.winner .played-face{outline:none;border-color:#a45338;}
 </style>
@@ -307,8 +309,8 @@ function startShuffleIfReady(c,shuffled){
  c.build=c.resultOrder.slice(0,2).map(id=>picked(c,id));
  delete c.winner;
  delete c.selectedCandidates;
- c.shuffleUntil=Date.now()+2400;
- c.phase='shuffle';
+ c.selectionPreviewUntil=Date.now()+1000;
+ c.phase='selection-preview';
 }
 function allowedPart(v,index){const c=v?.cards;if(retryWall&&index===5)return false;if(!c||c.phase!=='build'||c.order[c.turn]!==me)return false;const n=(v.count||0)%3;if(n===2)return index===5;const remaining=[...c.build];if(n===1){const prev=v.moves?.['p'+(v.count-1)]?.part+1;const at=remaining.indexOf(prev);if(at<0)return false;remaining.splice(at,1);}return remaining.includes(index+1)&&index<5;}
 
@@ -326,10 +328,12 @@ function renderPlayed(c){
 
  const active=c.order[c.turn];
  const choosing=c.phase==='choose';
+ const previewing=c.phase==='selection-preview';
+ const showingSubmissions=choosing||previewing;
  const revealed=c.phase==='build'||c.phase==='action';
- const selected=c.selectedCandidates||[];
+ const selected=(previewing?c.candidates:c.selectedCandidates)||[];
  const canSelect=choosing&&active===me&&c.picks?.[active]!=null;
- if(canSelect){
+ if(active===me&&(canSelect||previewing)){
    const count=document.createElement('div');
    count.className='selection-count';
    count.textContent=selected.length+'/'+required(c);
@@ -340,7 +344,7 @@ function renderPlayed(c){
  const savedOrder=c.resultOrder||candidates;
  const resultOrder=c.winner!=null&&!savedOrder.includes(active)?[active,...savedOrder]:savedOrder;
  const buildingIds=c.winner!=null?[active,c.winner]:resultOrder.slice(0,2);
- const ids=(choosing?[active,...c.order.filter(id=>id!==active)]:
+ const ids=(showingSubmissions?[active,...c.order.filter(id=>id!==active)]:
    revealed?resultOrder:c.winner!=null?[active,...candidates]:candidates).filter(id=>c.picks?.[id]!=null);
  const row=document.createElement('div');
  row.className='played-row'+(shuffling?' shuffling':'');
@@ -366,14 +370,14 @@ function renderPlayed(c){
      face.innerHTML=`<svg viewBox="0 0 64 64" style="width:32px;height:32px">${actionArt[Number(value.slice(1))]}</svg>`;
      face.title=cardLabel(value);
    }
-   if(choosing){
+   if(showingSubmissions){
      const name=document.createElement('span');
      name.className='player-tag';
      name.textContent=members[id]?.name||'退室';
      item.append(name);
    }
-   const isSelected=choosing&&selected.includes(id);
-   if(isSelected||shuffling)face.classList.add('selected-card');
+   const isSelected=showingSubmissions&&selected.includes(id);
+   if(isSelected)face.classList.add('selected-card');
    if(canSelect){
      face.classList.add('selectable-card');
      face.setAttribute('role','button');
@@ -395,20 +399,27 @@ function renderPlayed(c){
      if(snapshot?.round===round&&snapshot?.cards?.phase===c.phase&&snapshot.cards.serial===c.serial)el.hidden=true;
    },1200);
  }
- if(shuffling&&(trialMode||me===host)){
+ if((previewing||shuffling)&&(trialMode||me===host)){
    clearTimeout(shuffleTimer);
-   const serial=c.serial;
+   const {serial,phase}=c;
+   const deadline=previewing?c.selectionPreviewUntil:c.shuffleUntil;
    shuffleTimer=setTimeout(()=>cardTx(v=>{
-     if(v.round!==round||v.cards?.serial!==serial||v.cards.phase!=='shuffle')return;
+     if(v.result||v.round!==round||v.cards?.serial!==serial||v.cards.phase!==phase)return;
      const cards=v.cards;
+     if(previewing){
+       delete cards.selectionPreviewUntil;
+       cards.shuffleUntil=Date.now()+2400;
+       cards.phase='shuffle';
+       return v;
+     }
      const action=cards.build.find(n=>typeof n==='string');
      cards.phase=action?'action':'build';
      if(action)cards.action=Number(action.slice(1));
      return v;
-   }),Math.max(0,c.shuffleUntil-Date.now()));
+   }),Math.max(0,deadline-Date.now()));
  }
 }
-function renderCards(){if(!joined)return;renderRole();renderActions();const c=snapshot?.cards, hand=$('hand'), choices=$('choices');const signature=JSON.stringify([me,c,members,snapshot?.round,snapshot?.result]);if(signature===lastCardRender)return;lastCardRender=signature;hand.replaceChildren();hand.classList.remove('turn-pulse');choices.replaceChildren();$('cards').classList.remove('building-self');if(snapshot?.result){renderPlayed(null);return;}renderPlayed(c);const add=(el,label,fn,disabled=false)=>{const b=document.createElement('button');b.textContent=label;b.disabled=disabled;b.onclick=fn;el.append(b);return b;};if(!c){$('turnInfo').textContent=MIN_PLAYERS+'〜'+MAX_PLAYERS+'人でゲーム開始';if(me===host)add(choices,'カードを配る',startCards,!canStartWith(Object.keys(members).length));return;}const key=snapshot.round+':'+c.serial;const active=c.order[c.turn];const ownPick=c.phase==='choose'&&active===me&&c.picks?.[me]==null;hand.classList.toggle('turn-pulse',ownPick);if(ownPick&&lastTurnPop!==key+':'+me){lastTurnPop=key+':'+me;const pop=$('turnPop');pop.classList.remove('show');void pop.offsetWidth;pop.classList.add('show');}else if(active!==me){$('turnPop').classList.remove('show');}$('cards').classList.toggle('building-self',c.phase==='build'&&active===me);$('turnInfo').textContent=(members[active]?.name||'退室したプレイヤー')+' の手番'+(c.phase==='build'?' ／ 建設する壁：'+c.build.join('・'):c.phase==='shuffle'?' ／ シャッフル中…':(active!==me&&c.picks?.[active]==null?' ／ カード提出を待っています':' ／ カードを選択'));(c.hands?.[me]||[]).forEach((n,i)=>{const b=add(hand,String(n),()=>pickCard(i),c.phase!=='choose'||allPicked(c)||(active===me&&c.picks?.[me]!=null)||(active!==me&&c.picks?.[active]==null));b.style.cssText='font-size:26px;min-width:52px;height:65px;'+(c.picks?.[me]===i?'border:1px solid #dca39d;box-shadow:0 0 0 2px #e8c6ae;':'');});}
+function renderCards(){if(!joined)return;renderRole();renderActions();const c=snapshot?.cards, hand=$('hand'), choices=$('choices');const signature=JSON.stringify([me,c,members,snapshot?.round,snapshot?.result]);if(signature===lastCardRender)return;lastCardRender=signature;hand.replaceChildren();hand.classList.remove('turn-pulse');choices.replaceChildren();$('cards').classList.remove('building-self');if(snapshot?.result){renderPlayed(null);return;}renderPlayed(c);const add=(el,label,fn,disabled=false)=>{const b=document.createElement('button');b.textContent=label;b.disabled=disabled;b.onclick=fn;el.append(b);return b;};if(!c){$('turnInfo').textContent=MIN_PLAYERS+'〜'+MAX_PLAYERS+'人でゲーム開始';if(me===host)add(choices,'カードを配る',startCards,!canStartWith(Object.keys(members).length));return;}const key=snapshot.round+':'+c.serial;const active=c.order[c.turn];const ownPick=c.phase==='choose'&&active===me&&c.picks?.[me]==null;hand.classList.toggle('turn-pulse',ownPick);if(ownPick&&lastTurnPop!==key+':'+me){lastTurnPop=key+':'+me;const pop=$('turnPop');pop.classList.remove('show');void pop.offsetWidth;pop.classList.add('show');}else if(active!==me){$('turnPop').classList.remove('show');}$('cards').classList.toggle('building-self',c.phase==='build'&&active===me);$('turnInfo').textContent=(members[active]?.name||'退室したプレイヤー')+' の手番'+(c.phase==='build'?' ／ 建設する壁：'+c.build.join('・'):c.phase==='shuffle'?' ／ シャッフル中…':(active!==me&&c.picks?.[active]==null?' ／ カード提出を待っています':' ／ カードを選択'));(c.hands?.[me]||[]).forEach((n,i)=>{const b=add(hand,String(n),()=>pickCard(i),c.phase!=='choose'||allPicked(c)||(active===me&&c.picks?.[me]!=null)||(active!==me&&c.picks?.[active]==null));b.style.cssText='min-width:52px;height:65px';b.classList.toggle('submitted-card',c.picks?.[me]===i);});}
 function wallVertices(part){const w=part.width,h=part.height;return [{x:-w*.40,y:-h/2},{x:w*.40,y:-h/2},{x:w/2,y:h/2},{x:-w/2,y:h/2}];}
 const geometricWallCenter=(.80+2)/(3*(.80+1));
 // 77% of mass is distributed uniformly; 23% is symmetric bottom ballast.
