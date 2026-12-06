@@ -107,7 +107,7 @@ button{background:var(--paper);border:1px solid #cfc1aa;color:var(--ink);border-
 
 #played{margin:0 0 14px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#f8f2e7} .played-row{display:flex;justify-content:flex-start;gap:8px;flex-wrap:wrap;min-height:82px;align-items:flex-start}.played-label{font-size:11px;color:var(--muted);margin:5px 0}.played-item{display:flex;flex-direction:column;align-items:center;gap:4px;max-width:86px;font-size:10px}.played-face{width:44px;height:58px;border:1px solid #bca98a;border-radius:7px;display:grid;place-items:center;background:#f5ead6;color:var(--accent);font:bold 25px Georgia}.played-face.back{background:repeating-linear-gradient(45deg,#43523e,#43523e 5px,#53634d 5px,#53634d 9px);color:#fffaf0;border:3px double #b9d9c4}.played-item.dim{opacity:.3}.played-item.winner .played-face{outline:2px solid #a45338;outline-offset:2px}.shuffling .played-item{animation:mix 2.2s cubic-bezier(.45,0,.25,1) both;transform-origin:center;will-change:transform}@keyframes mix{0%,100%{transform:translate(0,0) rotate(0)}18%{transform:translate(var(--gather),-8px) rotate(calc(var(--i)*5deg - 8deg))}34%{transform:translate(calc(var(--gather) + var(--dx)),15px) rotate(12deg)}50%{transform:translate(calc(var(--gather) - var(--dx)),-18px) rotate(-12deg)}66%{transform:translate(calc(var(--gather) + var(--dx)),10px) rotate(9deg)}82%{transform:translate(var(--gather),0) rotate(0)}}
 #played{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:max-content;max-width:94%;margin:0;padding:14px 18px;background:#f8f2e7ed;box-shadow:0 6px 24px #66513730;pointer-events:none;z-index:3}#played[hidden]{display:none}.played-item .player-tag{max-width:85px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#43523e;color:#fffaf0;border-radius:5px;padding:2px 5px}.played-row{min-height:65px}.played-row:empty{min-height:0}.played-label{margin:3px 0 6px}
-#played .played-row + .played-row{margin-top:12px}#played .played-row{flex-wrap:nowrap;min-height:58px}#played .played-row:empty{min-height:0;margin-top:0}
+#played .played-row{justify-content:center;flex-wrap:nowrap;min-height:58px}#played .played-item{width:44px;min-width:0}#played .played-face,#played .played-item .player-tag{max-width:100%}
 #choices .person-choice{display:flex;align-items:center;gap:9px;padding:8px 13px;border:1px solid #d9cbb4;border-radius:22px;background:#fffaf0;color:#43523e;box-shadow:0 2px 4px #66513712;text-align:left;transition:background .15s,border-color .15s;}
 #choices .person-choice .person-icon{width:29px;height:29px;display:grid;place-items:center;border-radius:50%;background:#e8dfcc;color:#79654b;flex-shrink:0}
 #choices .person-choice .person-icon svg{width:17px;height:17px;fill:currentColor}
@@ -193,7 +193,7 @@ async function loadFirebase(){if(db)return;const {initializeApp}=await import('h
 db=sdk.getDatabase(app);}
 let roomRef=null, me=null, host=null, joined=false, connected=false, pending=false, seenRound=null, seenCount=0, lastSync=0, snapshot=null;
 let trialMode=false;
-const MIN_PLAYERS=2, MAX_PLAYERS=5;
+const MIN_PLAYERS=2, MAX_PLAYERS=6;
 const canStartWith=count=>count>=MIN_PLAYERS&&count<=MAX_PLAYERS;
 let dragRef=null, remoteDrags={}, lastDragSync=0, lastDragPayload="", placementPreview=null;
 let lastCardRender=""; let lastTurnPop=""; let members={}; let selectedPeople=new Set(); let choiceTurn="";
@@ -252,12 +252,7 @@ function gameTransaction(fn,options){
  snapshot=next;
  const c=next.cards;
  if(c && c.phase==='choose' && !next.result){
-   const active=c.order[c.turn];
    c.picks=Object.fromEntries(c.order.map(id=>[id,Math.floor(Math.random()*c.hands[id].length)]));
-   const ids=shuffleDeck(c.order.filter(id=>id!==active)).slice(0,required(c));
-   c.winner=ids[Math.floor(Math.random()*ids.length)];
-   c.candidates=ids;c.resultOrder=[c.winner,...ids.filter(id=>id!==c.winner)];
-   c.build=shuffleDeck([picked(c,active),picked(c,c.winner)]);c.phase='build';
  }
  if(c){const active=c.order[c.turn];let target=active;
  if(c.phase==='choose'&&c.picks?.[active]!=null)target=c.order.find(id=>id!==active&&c.picks?.[id]==null)||active;
@@ -268,16 +263,128 @@ function gameTransaction(fn,options){
 function renderTabs(){$('trialTabs').hidden=true;$('trialTabs').style.display='none';$('trialTabs').replaceChildren();}
 $('trial').onclick=()=>{trialMode=true;joined=connected=true;members={p1:{name:'プレイヤー1'},p2:{name:'プレイヤー2'},p3:{name:'プレイヤー3'},p4:{name:'プレイヤー4'}};me=host='p1';snapshot={round:1,count:0};$('lobby').hidden=true;$('game').hidden=false;$('trialTabs').hidden=true;$('trialTabs').style.display='none';$('roomInfo').textContent='';$('members').textContent='';$('reset').hidden=false;$('leave').onclick=()=>location.reload();applyRoom(snapshot);renderTabs();startCards();};
 function cardTx(fn){return gameTransaction(v=>v&&fn(v)).catch(e=>{status.textContent=e.message;});}
-function startCards(){if(!trialMode&&me!==host)return;const order=Object.keys(members).sort();if(!canStartWith(order.length))return;const spies=shuffleDeck(order).slice(0,order.length===5?2:1);cardTx(v=>{if(v.cards||v.count)return;const c={order,deck:shuffleDeck(Array.from({length:40},(_,i)=>1+Math.floor(i/8))),discard:[],turn:trialMode?0:Math.floor(Math.random()*order.length),phase:'choose',serial:1};c.hands=Object.fromEntries(order.map(id=>[id,deal(c)]));c.roles=Object.fromEntries(order.map(id=>[id,spies.includes(id)?"工作員":"労働者"]));v.cards=c;return v;});}
+function startCards(){if(!trialMode&&me!==host)return;const order=Object.keys(members).sort();if(!canStartWith(order.length))return;const spies=shuffleDeck(order).slice(0,order.length>=5?2:1);cardTx(v=>{if(v.cards||v.count)return;const c={order,deck:shuffleDeck(Array.from({length:40},(_,i)=>1+Math.floor(i/8))),discard:[],turn:trialMode?0:Math.floor(Math.random()*order.length),phase:'choose',serial:1};c.hands=Object.fromEntries(order.map(id=>[id,deal(c)]));c.roles=Object.fromEntries(order.map(id=>[id,spies.includes(id)?"工作員":"労働者"]));v.cards=c;return v;});}
 function allPicked(c){return c.order.every(id=>c.picks?.[id]!=null);}
 function pickCard(i){cardTx(v=>{const c=v.cards;if(!c||c.phase!=='choose'||!c.hands?.[me]||!Number.isInteger(i)||i<0||i>=c.hands[me].length||allPicked(c)||(me===c.order[c.turn]&&c.picks?.[me]!=null))return;if(me!==c.order[c.turn]&&c.picks?.[c.order[c.turn]]==null)return;c.picks=c.picks||{};c.picks[me]=i;return v;});}
-function required(c){return Math.ceil((c.order.length-1)/2)+(c.order.length===3?1:0);}
-function revealCards(){const ids=[...selectedPeople];const random=Math.random();cardTx(v=>{const c=v.cards;if(!c||c.phase!=='choose'||c.order[c.turn]!==me||!allPicked(c)||ids.length!==required(c)||new Set(ids).size!==ids.length||ids.some(id=>id===me||!c.order.includes(id)||c.picks?.[id]==null)||c.picks?.[me]==null)return;const winner=ids[Math.floor(random*ids.length)];c.build=shuffleDeck([picked(c,me),picked(c,winner)]);c.winner=winner;c.candidates=[...ids].sort((a,b)=>c.order.indexOf(a)-c.order.indexOf(b));c.resultOrder=[...ids];for(let i=c.resultOrder.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[c.resultOrder[i],c.resultOrder[j]]=[c.resultOrder[j],c.resultOrder[i]];}c.resultOrder=[winner,...c.resultOrder.filter(id=>id!==winner)];c.shuffleUntil=Date.now()+2400;c.phase='shuffle';return v;});}
+function required(c){
+ return c.order.length<=3?1:2;
+}
+function revealCards(){
+ const others=[...selectedPeople];
+ const active=me;
+ const resultOrder=shuffleDeck([active,...others]);
+ const winner=resultOrder.find(id=>id!==active);
+ cardTx(v=>{
+   const c=v.cards;
+   if(!c||c.phase!=='choose'||c.order[c.turn]!==active||!allPicked(c)||
+      others.length!==required(c)||others.some(id=>id===active||!c.order.includes(id)))return;
+   c.winner=winner;
+   c.candidates=others.sort((a,b)=>c.order.indexOf(a)-c.order.indexOf(b));
+   c.resultOrder=resultOrder;
+   c.build=resultOrder.filter(id=>id===active||id===winner).map(id=>picked(c,id));
+   c.shuffleUntil=Date.now()+2400;
+   c.phase='shuffle';
+   return v;
+ });
+}
 function allowedPart(v,index){const c=v?.cards;if(retryWall&&index===5)return false;if(!c||c.phase!=='build'||c.order[c.turn]!==me)return false;const n=(v.count||0)%3;if(n===2)return index===5;const remaining=[...c.build];if(n===1){const prev=v.moves?.['p'+(v.count-1)]?.part+1;const at=remaining.indexOf(prev);if(at<0)return false;remaining.splice(at,1);}return remaining.includes(index+1)&&index<5;}
 
 let shuffleTimer=null;
-function renderPlayed(c){const el=$('played');if(trialMode&&c?.phase==='build'){el.replaceChildren();el.hidden=true;return;}const animKey=c?.phase==='shuffle'?String(snapshot?.round)+':'+c.serial:null;if(animKey&&el.dataset.animKey===animKey)return;el.dataset.animKey=animKey||'';el.replaceChildren();el.hidden=!c||!Object.keys(c.picks||{}).length;if(!c)return;const active=c.order[c.turn];if(c.phase==='choose'&&active===me&&c.picks?.[me]!=null){const count=document.createElement('div');count.className='selection-count';count.textContent=selectedPeople.size+'/'+required(c);el.append(count);}const row=(label,ids,lower)=>{const r=document.createElement('div');r.className='played-row'+(lower&&c.phase==='shuffle'?' shuffling':'');el.append(r);ids.forEach((id,i)=>{if(c.picks?.[id]==null)return;const item=document.createElement('div');item.className='played-item';item.style.setProperty('--i',i);item.style.setProperty('--gather',((ids.length-1)/2-i)*52+'px');item.style.setProperty('--dx',((i%2? -1:1)*38)+'px');const dest=(c.resultOrder||ids).indexOf(id);item.style.setProperty('--dest',((dest<0?i:dest)-i)*52+'px');item.style.setProperty('--cut', (ids.length===1?0:i%2? 28:-28)+'px');item.style.setProperty('--stack', (ids.length===1?0:(i-(ids.length-1)/2)*1.5)+'px');item.style.setProperty('--cutY', (i%2? 4:-4)+'px');const face=document.createElement('div');const visible=id===active||((c.phase==='build'||c.phase==='action')&&id===c.winner);face.className='played-face'+(visible?'':' back');face.textContent=visible?cardLabel(picked(c,id)):'◆';if(visible&&typeof picked(c,id)==='string'){face.innerHTML=`<svg viewBox="0 0 64 64" style="width:32px;height:32px">${actionArt[Number(picked(c,id).slice(1))]}</svg>`;face.title=cardLabel(picked(c,id));}if(c.phase==='choose'){const name=document.createElement('span');name.className='player-tag';name.textContent=members[id]?.name||'退室';item.append(name);}if(lower&&c.phase==='choose'&&active===me&&c.picks?.[me]!=null){face.classList.add('selectable-card');face.setAttribute('role','button');face.tabIndex=0;face.setAttribute('aria-label',members[id]?.name||'カード');face.setAttribute('aria-pressed',String(selectedPeople.has(id)));const choose=()=>{if(selectedPeople.has(id))selectedPeople.delete(id);else if(selectedPeople.size<required(c))selectedPeople.add(id);renderCards();};face.onclick=choose;face.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose();}};}item.append(face);if(c.phase==='build'&&lower)item.classList.add(id===c.winner?'winner':'dim');r.append(item);});};row('手番プレイヤー',[active],false);row(c.phase==='shuffle'?'シャッフル中…':'他のプレイヤー',c.phase==='choose'?c.order.filter(id=>id!==active):((c.phase==='build'||c.phase==='action')?c.resultOrder||c.candidates:c.candidates)||[],true);
-if(c.phase==='build'||c.phase==='action'){const round=snapshot.round;setTimeout(()=>{if(snapshot?.round===round&&snapshot?.cards?.phase===c.phase&&snapshot.cards.serial===c.serial)el.hidden=true;},1200);}if(c.phase==='shuffle'&&(trialMode||me===host)){clearTimeout(shuffleTimer);const serial=c.serial,round=snapshot.round;shuffleTimer=setTimeout(()=>cardTx(v=>{if(v.round!==round||v.cards?.serial!==serial||v.cards.phase!=='shuffle')return;const c=v.cards;const a=c.build.find(n=>typeof n==='string');c.phase=a?'action':'build';if(a)c.action=Number(a.slice(1));return v;}),Math.max(0,c.shuffleUntil-Date.now()));}}
+function renderPlayed(c){
+ const el=$('played');
+ const shuffling=c?.phase==='shuffle';
+ const round=snapshot?.round;
+ const animKey=shuffling?round+':'+c.serial:'';
+ if(animKey&&el.dataset.animKey===animKey)return;
+ el.dataset.animKey=animKey;
+ el.replaceChildren();
+ el.hidden=!Object.keys(c?.picks||{}).length;
+ if(el.hidden)return;
+
+ const active=c.order[c.turn];
+ const choosing=c.phase==='choose';
+ const revealed=c.phase==='build'||c.phase==='action';
+ const canSelect=choosing&&active===me&&c.picks?.[active]!=null;
+ if(canSelect){
+   const count=document.createElement('div');
+   count.className='selection-count';
+   count.textContent=(1+selectedPeople.size)+'/'+(1+required(c));
+   el.append(count);
+ }
+ const candidates=c.candidates||[];
+ // Earlier rooms store only the other players in resultOrder.
+ const savedOrder=c.resultOrder||candidates;
+ const resultOrder=savedOrder.includes(active)?savedOrder:[active,...savedOrder];
+ const ids=(choosing?[active,...c.order.filter(id=>id!==active)]:
+   revealed?resultOrder:[active,...candidates]).filter(id=>c.picks?.[id]!=null);
+ const row=document.createElement('div');
+ row.className='played-row'+(shuffling?' shuffling':'');
+ el.append(row);
+
+ ids.forEach((id,i)=>{
+   const item=document.createElement('div');
+   item.className='played-item';
+   if(shuffling){
+     const distance=(ids.length-1)/2-i;
+     item.style.setProperty('--i',i);
+     item.style.setProperty('--gather',distance*52+'px');
+     item.style.setProperty('--dest',(resultOrder.indexOf(id)-i)*52+'px');
+     item.style.setProperty('--cut',(i%2?28:-28)+'px');
+     item.style.setProperty('--stack',-distance*1.5+'px');
+   }
+   const visible=(choosing&&id===active)||(revealed&&(id===active||id===c.winner));
+   const face=document.createElement('div');
+   face.className='played-face'+(visible?'':' back');
+   const value=visible?picked(c,id):null;
+   face.textContent=visible?cardLabel(value):'◆';
+   if(visible&&typeof value==='string'){
+     face.innerHTML=`<svg viewBox="0 0 64 64" style="width:32px;height:32px">${actionArt[Number(value.slice(1))]}</svg>`;
+     face.title=cardLabel(value);
+   }
+   if(choosing){
+     const name=document.createElement('span');
+     name.className='player-tag';
+     name.textContent=members[id]?.name||'退室';
+     item.append(name);
+   }
+   if(canSelect&&id!==active){
+     face.classList.add('selectable-card');
+     face.setAttribute('role','button');
+     face.tabIndex=0;
+     face.setAttribute('aria-label',members[id]?.name||'カード');
+     face.setAttribute('aria-pressed',String(selectedPeople.has(id)));
+     const choose=()=>{
+       if(selectedPeople.has(id))selectedPeople.delete(id);
+       else if(selectedPeople.size<required(c))selectedPeople.add(id);
+       renderCards();
+     };
+     face.onclick=choose;
+     face.onkeydown=e=>{
+       if(e.key==='Enter'||e.key===' '){e.preventDefault();choose();}
+     };
+   }
+   item.append(face);
+   if(revealed&&id!==active)item.classList.add(id===c.winner?'winner':'dim');
+   row.append(item);
+ });
+ if(revealed){
+   setTimeout(()=>{
+     if(snapshot?.round===round&&snapshot?.cards?.phase===c.phase&&snapshot.cards.serial===c.serial)el.hidden=true;
+   },1200);
+ }
+ if(shuffling&&(trialMode||me===host)){
+   clearTimeout(shuffleTimer);
+   const serial=c.serial;
+   shuffleTimer=setTimeout(()=>cardTx(v=>{
+     if(v.round!==round||v.cards?.serial!==serial||v.cards.phase!=='shuffle')return;
+     const cards=v.cards;
+     const action=cards.build.find(n=>typeof n==='string');
+     cards.phase=action?'action':'build';
+     if(action)cards.action=Number(action.slice(1));
+     return v;
+   }),Math.max(0,c.shuffleUntil-Date.now()));
+ }
+}
 function renderCards(){if(!joined)return;renderRole();renderActions();const c=snapshot?.cards, hand=$('hand'), choices=$('choices');const signature=JSON.stringify([me,c,members,[...selectedPeople],snapshot?.round,snapshot?.result]);if(signature===lastCardRender)return;lastCardRender=signature;hand.replaceChildren();hand.classList.remove('turn-pulse');choices.replaceChildren();$('cards').classList.remove('building-self');if(snapshot?.result){renderPlayed(null);return;}if(c){const k=snapshot.round+':'+c.serial;if(choiceTurn!==k){choiceTurn=k;selectedPeople.clear();}}renderPlayed(c);const add=(el,label,fn,disabled=false)=>{const b=document.createElement('button');b.textContent=label;b.disabled=disabled;b.onclick=fn;el.append(b);return b;};if(!c){$('turnInfo').textContent=MIN_PLAYERS+'〜'+MAX_PLAYERS+'人でゲーム開始';if(me===host)add(choices,'カードを配る',startCards,!canStartWith(Object.keys(members).length));return;}const key=snapshot.round+':'+c.serial;if(choiceTurn!==key){choiceTurn=key;selectedPeople.clear();}const active=c.order[c.turn];const ownPick=c.phase==='choose'&&active===me&&c.picks?.[me]==null;hand.classList.toggle('turn-pulse',ownPick);if(ownPick&&lastTurnPop!==key+':'+me){lastTurnPop=key+':'+me;const pop=$('turnPop');pop.classList.remove('show');void pop.offsetWidth;pop.classList.add('show');}else if(active!==me){$('turnPop').classList.remove('show');}$('cards').classList.toggle('building-self',c.phase==='build'&&active===me);$('turnInfo').textContent=(members[active]?.name||'退室したプレイヤー')+' の手番'+(c.phase==='build'?' ／ 建設する壁：'+c.build.join('・'):c.phase==='shuffle'?' ／ シャッフル中…':(active!==me&&c.picks?.[active]==null?' ／ カード提出を待っています':' ／ カードを選択'));(c.hands?.[me]||[]).forEach((n,i)=>{const b=add(hand,String(n),()=>pickCard(i),c.phase!=='choose'||allPicked(c)||(active===me&&c.picks?.[me]!=null)||(active!==me&&c.picks?.[active]==null));b.style.cssText='font-size:26px;min-width:52px;height:65px;'+(c.picks?.[me]===i?'border:1px solid #dca39d;box-shadow:0 0 0 2px #e8c6ae;':'');});if(c.phase==='choose'){if(trialMode&&active===me&&c.picks?.[me]!=null&&c.order.every(id=>c.picks?.[id]!=null)){selectedPeople=new Set(shuffleDeck(c.order.filter(id=>id!==active)).slice(0,required(c)));}if(active===me&&selectedPeople.size===required(c)&&allPicked(c))revealCards();} }
 function wallVertices(part){const w=part.width,h=part.height;return [{x:-w*.40,y:-h/2},{x:w*.40,y:-h/2},{x:w/2,y:h/2},{x:-w/2,y:h/2}];}
 const geometricWallCenter=(.80+2)/(3*(.80+1));
